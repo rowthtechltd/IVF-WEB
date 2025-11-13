@@ -1,0 +1,1294 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import { z } from "zod";
+import { storage } from "./storage";
+import { setupAuth, isAuthenticated, getSupabaseClient, deleteSupabaseUser } from "./supabaseAuth";
+import { generateChatResponse, generateCycleInsight } from "./openai";
+import { notifyDoctorOfAppointment, notifyPatientOfAppointment } from "./notifications";
+import {
+  insertCycleSchema,
+  insertMedicationSchema,
+  insertSymptomSchema,
+  insertTestResultSchema,
+  insertAppointmentSchema,
+  insertMilestoneSchema,
+  insertDoctorSchema,
+  insertDoctorReviewSchema,
+  insertForumPostSchema,
+  insertForumCommentSchema,
+  insertChatMessageSchema,
+} from "@shared/schema";
+import fs from "fs";
+import path from "path";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  console.log("[Routes] ========== REGISTERING ROUTES ==========");
+  // Auth middleware
+  await setupAuth(app);
+  console.log("[Routes] Auth middleware setup complete");
+
+  // Health check endpoint (no auth required)
+  app.get("/api/health", (req, res) => {
+    res.json({ status: "ok", message: "Backend is running" });
+  });
+
+  // Test export endpoint (no auth required) - for debugging
+  app.get("/api/test-export", (req, res) => {
+    console.log("[Test Export] Route hit!");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="test-export.csv"`);
+    res.send("Test,Data,Export\n1,2,3\n");
+  });
+
+  // Auth proxy endpoints (to avoid CORS issues with Supabase)
+  const authSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(6),
+  });
+
+  const signupSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(6),
+    firstName: z.string().optional(),
+    lastName: z.string().optional(),
+    phoneNumber: z.string().optional(),
+    dateOfBirth: z.string().optional(),
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { email, password } = authSchema.parse(req.body);
+      const supabase = getSupabaseClient();
+      console.log("[Login] Attempting to sign in with email:", supabase);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error) {
+        return res.status(400).json({ message: error.message });
+      }
+
+      if (data.user) {
+        await storage.upsertUser({
+          id: data.user.id,
+          email: data.user.email || "",
+          firstName: data.user.user_metadata?.firstName || "",
+          lastName: data.user.user_metadata?.lastName || "",
+          profileImageUrl: data.user.user_metadata?.profileImageUrl || null,
+        });
+      }
+
+      res.json({
+        user: data.user,
+        session: data.session,
+      });
+    } catch (error: any) {
+      console.error("Login error:", error);
+      res.status(400).json({ message: error.message || "Login failed" });
+    }
+  });
+
+  app.post("/api/auth/signup", async (req, res) => {
+    try {
+      const { email, password, firstName, lastName, phoneNumber, dateOfBirth } =
+        signupSchema.parse(req.body);
+      const supabase = getSupabaseClient();
+      console.log("[Signup] Attempting to sign up with email:", email);
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            firstName: firstName || "",
+            lastName: lastName || "",
+            phoneNumber: phoneNumber || null,
+            dateOfBirth: dateOfBirth || null,
+          },
+        },
+      });
+
+      if (error) {
+        return res.status(400).json({ message: error.message });
+      }
+
+      if (data.user) {
+        await storage.upsertUser({
+          id: data.user.id,
+          email: data.user.email || "",
+          firstName: data.user.user_metadata?.firstName || "",
+          lastName: data.user.user_metadata?.lastName || "",
+          profileImageUrl: data.user.user_metadata?.profileImageUrl || null,
+        });
+      }
+
+      res.json({
+        user: data.user,
+        session: data.session,
+      });
+    } catch (error: any) {
+      console.error("Signup error:", error);
+      res.status(400).json({ message: error.message || "Signup failed" });
+    }
+  });
+
+  // Auth routes
+  app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  app.delete("/api/auth/user", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { reason } = req.body || {};
+
+      console.log(`[Delete User] Starting deletion for user: ${userId}`);
+
+      // CRITICAL: Delete from Supabase Auth FIRST (before database deletion)
+      // This prevents the user from logging in again
+      let supabaseDeleted = false;
+      try {
+        console.log(`[Delete User] Attempting to delete from Supabase Auth...`);
+        supabaseDeleted = await deleteSupabaseUser(userId);
+        if (supabaseDeleted) {
+          console.log(`[Delete User] Successfully deleted from Supabase Auth`);
+        } else {
+          console.warn(`[Delete User] WARNING: Could not delete from Supabase Auth (admin client not available)`);
+        }
+      } catch (error: any) {
+        console.error("[Delete User] ERROR deleting Supabase auth user:", error);
+        // Don't fail completely, but log the error
+        // The user will still be deleted from our database
+      }
+
+      // Delete from our database
+      console.log(`[Delete User] Deleting user data from database...`);
+      await storage.deleteUserData(userId);
+      console.log(`[Delete User] User data deleted from database`);
+
+      // If Supabase deletion failed, warn the user
+      if (!supabaseDeleted) {
+        console.warn(`[Delete User] WARNING: User deleted from database but may still exist in Supabase Auth`);
+        res.status(200).json({ 
+          success: true, 
+          message: "Account deleted from database. Note: Supabase Auth deletion may have failed - please contact support if you can still log in.",
+          warning: "Supabase Auth deletion may have failed",
+          reason: reason || null 
+        });
+      } else {
+        res.status(200).json({ 
+          success: true, 
+          message: "Account deleted successfully", 
+          reason: reason || null 
+        });
+      }
+    } catch (error: any) {
+      console.error("[Delete User] Error deleting user:", error);
+      res.status(500).json({ 
+        message: "Failed to delete account",
+        error: error?.message || "Unknown error"
+      });
+    }
+  });
+
+  // Data export endpoint (GDPR requirement)
+  // IMPORTANT: This route must be registered BEFORE Vite middleware
+  console.log("[Routes] Registering /api/user/export route...");
+  app.get("/api/user/export", isAuthenticated, async (req: any, res) => {
+    console.log(`[Export] ========== ROUTE HANDLER CALLED ==========`);
+    console.log(`[Export] Route hit! Path: ${req.path}, Method: ${req.method}`);
+    console.log(`[Export] User object:`, req.user ? "exists" : "missing");
+    console.log(`[Export] User ID:`, req.user?.id || "NOT FOUND");
+    
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        console.error("[Export] ERROR: No user ID found in req.user");
+        console.error("[Export] req.user:", req.user);
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      // CRITICAL: Verify user still exists in database
+      // If user was deleted, they shouldn't be able to export data
+      console.log(`[Export] Verifying user exists in database: ${userId}`);
+      const userExists = await storage.getUser(userId);
+      if (!userExists) {
+        console.error(`[Export] ERROR: User ${userId} does not exist in database - account may have been deleted`);
+        return res.status(404).json({ 
+          message: "User account not found. This account may have been deleted.",
+          error: "USER_NOT_FOUND"
+        });
+      }
+
+      console.log(`[Export] User verified, starting data export for user: ${userId}`);
+      const userData = await storage.exportUserData(userId);
+      console.log(`[Export] Data export completed for user: ${userId}`);
+      console.log(`[Export] Data size:`, JSON.stringify(userData).length, "bytes");
+
+      // Always return JSON - frontend will convert to CSV if needed
+      res.setHeader("Content-Type", "application/json");
+      const responseData = {
+        exportDate: new Date().toISOString(),
+        version: "1.0",
+        data: userData,
+      };
+      console.log(`[Export] Sending response, size:`, JSON.stringify(responseData).length, "bytes");
+      res.json(responseData);
+      console.log(`[Export] ========== RESPONSE SENT ==========`);
+    } catch (error: any) {
+      console.error("[Export] ========== ERROR OCCURRED ==========");
+      console.error("[Export] Error exporting user data:", error);
+      console.error("[Export] Error stack:", error?.stack);
+      
+      // Check if error is because user doesn't exist
+      if (error?.message?.includes("User not found") || error?.message?.includes("not found")) {
+        return res.status(404).json({ 
+          message: "User account not found. This account may have been deleted.",
+          error: "USER_NOT_FOUND"
+        });
+      }
+      
+      res.status(500).json({ 
+        message: "Failed to export user data",
+        error: error?.message || "Unknown error"
+      });
+    }
+  });
+
+  // Profile routes
+  app.post(
+    "/api/profile/complete-onboarding",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const userId = req.user.id;
+        const { age, location, treatmentType, clinicName } = req.body;
+
+        const user = await storage.completeOnboarding(userId, {
+          age: parseInt(age),
+          location,
+          treatmentType,
+          clinicName,
+        });
+
+        res.json(user);
+      } catch (error) {
+        console.error("Error completing onboarding:", error);
+        res.status(500).json({ message: "Failed to complete onboarding" });
+      }
+    },
+  );
+
+  // Cycle routes
+  // Serve cycle template data
+  app.get("/api/cycles/templates", async (req, res) => {
+    try {
+      const cyclesJsonPath = path.resolve(import.meta.dirname, "..", "public", "data", "cycles.json");
+      const cyclesData = JSON.parse(fs.readFileSync(cyclesJsonPath, "utf-8"));
+      res.json(cyclesData);
+    } catch (error) {
+      console.error("Error loading cycle templates:", error);
+      res.status(500).json({ message: "Failed to load cycle templates" });
+    }
+  });
+
+  app.get("/api/cycles", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const cycles = await storage.getUserCycles(userId);
+      res.json(cycles);
+    } catch (error) {
+      console.error("Error fetching cycles:", error);
+      res.status(500).json({ message: "Failed to fetch cycles" });
+    }
+  });
+
+  app.get("/api/cycles/active", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const cycle = await storage.getActiveCycle(userId);
+      res.json(cycle);
+    } catch (error) {
+      console.error("Error fetching active cycle:", error);
+      res.status(500).json({ message: "Failed to fetch active cycle" });
+    }
+  });
+
+  app.post("/api/cycles", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const cycleData = insertCycleSchema.parse(req.body);
+      const cycle = await storage.createCycle({ userId, ...cycleData });
+      res.json(cycle);
+    } catch (error) {
+      console.error("Error creating cycle:", error);
+      res.status(500).json({ message: "Failed to create cycle" });
+    }
+  });
+
+  app.patch("/api/cycles/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      const cycle = await storage.updateCycle(id, req.body);
+      res.json(cycle);
+    } catch (error) {
+      console.error("Error updating cycle:", error);
+      res.status(500).json({ message: "Failed to update cycle" });
+    }
+  });
+
+  app.put("/api/cycles/:id/end", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const { result, notes } = req.body;
+      const cycle = await storage.endCycle(id, result, notes);
+      res.json(cycle);
+    } catch (error) {
+      console.error("Error ending cycle:", error);
+      res.status(500).json({ message: "Failed to end cycle" });
+    }
+  });
+
+  // Cycle summary endpoint
+  app.get("/api/cycles/:id/summary", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      const format = req.query.format || 'json'; // 'json' or 'html'
+
+      // Verify user owns this cycle
+      const cycle = await storage.getCycleById(id);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const summary = await storage.getCycleSummary(id);
+
+      if (format === 'html') {
+        const { generateCycleSummaryHTML } = await import("./reportGenerator");
+        const user = await storage.getUser(userId);
+        const userName = user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : undefined;
+        const html = generateCycleSummaryHTML(summary, userName);
+        res.setHeader('Content-Type', 'text/html');
+        res.send(html);
+      } else {
+        res.json(summary);
+      }
+    } catch (error) {
+      console.error("Error generating cycle summary:", error);
+      res.status(500).json({ message: "Failed to generate cycle summary" });
+    }
+  });
+
+  // Milestone routes
+  app.get(
+    "/api/cycles/:cycleId/milestones",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { cycleId } = req.params;
+        const milestones = await storage.getCycleMilestones(cycleId);
+        res.json(milestones);
+      } catch (error) {
+        console.error("Error fetching milestones:", error);
+        res.status(500).json({ message: "Failed to fetch milestones" });
+      }
+    },
+  );
+
+  // Helper function to validate milestone status workflow
+  const validateMilestoneStatusWorkflow = (
+    data: any,
+    existingMilestone?: any
+  ): { isValid: boolean; error?: string; validatedData: any } => {
+    // Create a copy to avoid mutating the original request body
+    const validatedData = { ...data };
+    
+    // Explicitly reject null values for dates (treat as attempt to remove required data)
+    if (validatedData.startDate === null) {
+      return {
+        isValid: false,
+        error: "Cannot remove start date from a milestone",
+        validatedData
+      };
+    }
+    if (validatedData.endDate === null) {
+      return {
+        isValid: false,
+        error: "Cannot remove end date from a milestone",
+        validatedData
+      };
+    }
+    
+    // Merge with existing milestone data to get the final state
+    const finalState = existingMilestone 
+      ? { ...existingMilestone, ...validatedData }
+      : validatedData;
+    
+    // Check the resulting status
+    const resultingStatus = finalState.status || 'pending';
+
+    // Rule 1: All non-pending milestones MUST have a startDate
+    if (resultingStatus !== 'pending' && !finalState.startDate) {
+      return {
+        isValid: false,
+        error: "Start date is required for milestones that are in-progress, completed, or cancelled",
+        validatedData
+      };
+    }
+
+    // Rule 2: All completed or cancelled milestones MUST have an endDate
+    if ((resultingStatus === 'completed' || resultingStatus === 'cancelled') && !finalState.endDate) {
+      return {
+        isValid: false,
+        error: "End date is required when completing or cancelling a milestone",
+        validatedData
+      };
+    }
+
+    return { isValid: true, validatedData };
+  };
+
+  app.post("/api/milestones", isAuthenticated, async (req: any, res) => {
+    try {
+      // Parse with Zod schema first
+      const parsedData = insertMilestoneSchema.parse(req.body);
+      
+      // Validate status workflow
+      const validation = validateMilestoneStatusWorkflow(parsedData);
+      if (!validation.isValid) {
+        return res.status(400).json({ message: validation.error });
+      }
+      
+      const milestone = await storage.createMilestone(validation.validatedData);
+      res.json(milestone);
+    } catch (error) {
+      console.error("Error creating milestone:", error);
+      if (error instanceof Error && error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid milestone data", errors: error });
+      }
+      res.status(500).json({ message: "Failed to create milestone" });
+    }
+  });
+
+  app.patch("/api/milestones/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Get existing milestone to check current status
+      const existingMilestone = await storage.getMilestoneById(id);
+      if (!existingMilestone) {
+        return res.status(404).json({ message: "Milestone not found" });
+      }
+      
+      // Parse with partial Zod schema to ensure type safety
+      const parsedData = insertMilestoneSchema.partial().parse(req.body);
+      
+      // Validate status workflow (pass entire existing milestone)
+      const validation = validateMilestoneStatusWorkflow(parsedData, existingMilestone);
+      if (!validation.isValid) {
+        return res.status(400).json({ message: validation.error });
+      }
+      
+      // Update the milestone with validated data
+      const milestone = await storage.updateMilestone(id, validation.validatedData);
+      res.json(milestone);
+    } catch (error) {
+      console.error("Error updating milestone:", error);
+      if (error instanceof Error && error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid milestone data", errors: error });
+      }
+      res.status(500).json({ message: "Failed to update milestone" });
+    }
+  });
+
+  app.delete("/api/milestones/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      await storage.deleteMilestone(id);
+      res.json({ message: "Milestone deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting milestone:", error);
+      res.status(500).json({ message: "Failed to delete milestone" });
+    }
+  });
+
+  // Daily insights
+  app.get("/api/cycles/:id/insight", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const cycle = await storage.getActiveCycle(req.user.id);
+
+      if (!cycle) {
+        return res.status(404).json({ message: "No active cycle found" });
+      }
+
+      const startDate = new Date(cycle.startDate);
+      const today = new Date();
+      const cycleDay =
+        Math.floor(
+          (today.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
+        ) + 1;
+
+      // Get recent symptoms for context
+      const symptoms = await storage.getCycleSymptoms(cycle.id);
+      const recentSymptoms = symptoms
+        .slice(0, 3)
+        .map((s) => s.mood || "")
+        .filter(Boolean);
+
+      const insight = await generateCycleInsight(
+        cycleDay,
+        cycle.type,
+        recentSymptoms,
+      );
+
+      res.json({ insight, cycleDay });
+    } catch (error) {
+      console.error("Error generating insight:", error);
+      res.status(500).json({ message: "Failed to generate insight" });
+    }
+  });
+
+  // Medication routes
+  app.get(
+    "/api/cycles/:cycleId/medications",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { cycleId } = req.params;
+        const medications = await storage.getCycleMedications(cycleId);
+        res.json(medications);
+      } catch (error) {
+        console.error("Error fetching medications:", error);
+        res.status(500).json({ message: "Failed to fetch medications" });
+      }
+    },
+  );
+
+  app.post("/api/medications", isAuthenticated, async (req: any, res) => {
+    try {
+      const medicationData = insertMedicationSchema.parse(req.body);
+      const medication = await storage.createMedication(medicationData);
+      res.json(medication);
+    } catch (error) {
+      console.error("Error creating medication:", error);
+      res.status(500).json({ message: "Failed to create medication" });
+    }
+  });
+
+  app.patch("/api/medications/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const updateData = req.body;
+      const medication = await storage.updateMedication(id, updateData);
+      res.json(medication);
+    } catch (error) {
+      console.error("Error updating medication:", error);
+      res.status(500).json({ message: "Failed to update medication" });
+    }
+  });
+
+  app.post(
+    "/api/medications/:id/log",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { id } = req.params;
+        const { date, taken, notes } = req.body;
+
+        const log = await storage.logMedication({
+          medicationId: id,
+          date,
+          taken,
+          takenAt: taken ? new Date() : null,
+          notes,
+        });
+
+        res.json(log);
+      } catch (error) {
+        console.error("Error logging medication:", error);
+        res.status(500).json({ message: "Failed to log medication" });
+      }
+    },
+  );
+
+  // Get all medication logs for a cycle
+  app.get(
+    "/api/cycles/:cycleId/medication-logs",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { cycleId } = req.params;
+        const medications = await storage.getCycleMedications(cycleId);
+        const medicationIds = medications.map(m => m.id);
+        
+        if (medicationIds.length === 0) {
+          return res.json([]);
+        }
+
+        const logs = await storage.getCycleMedicationLogs(cycleId);
+
+        res.json(logs);
+      } catch (error) {
+        console.error("Error fetching medication logs:", error);
+        res.status(500).json({ message: "Failed to fetch medication logs" });
+      }
+    },
+  );
+
+  // Symptom routes
+  app.get(
+    "/api/cycles/:cycleId/symptoms",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { cycleId } = req.params;
+        const symptoms = await storage.getCycleSymptoms(cycleId);
+        res.json(symptoms);
+      } catch (error) {
+        console.error("Error fetching symptoms:", error);
+        res.status(500).json({ message: "Failed to fetch symptoms" });
+      }
+    },
+  );
+
+  app.post("/api/symptoms", isAuthenticated, async (req: any, res) => {
+    try {
+      const symptomData = insertSymptomSchema.parse(req.body);
+
+      // Check if symptoms already exist for this date
+      const existing = await storage.getSymptomsByDate(
+        symptomData.cycleId,
+        symptomData.date,
+      );
+
+      if (existing) {
+        // Update existing symptoms
+        const updated = await storage.updateSymptom(existing.id, symptomData);
+        res.json(updated);
+      } else {
+        // Create new symptoms
+        const symptom = await storage.createSymptom(symptomData);
+        res.json(symptom);
+      }
+    } catch (error) {
+      console.error("Error saving symptoms:", error);
+      res.status(500).json({ message: "Failed to save symptoms" });
+    }
+  });
+
+  // Test results routes
+  app.get(
+    "/api/cycles/:cycleId/test-results",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { cycleId } = req.params;
+        const results = await storage.getCycleTestResults(cycleId);
+        res.json(results);
+      } catch (error) {
+        console.error("Error fetching test results:", error);
+        res.status(500).json({ message: "Failed to fetch test results" });
+      }
+    },
+  );
+
+  app.post("/api/test-results", isAuthenticated, async (req: any, res) => {
+    try {
+      const resultData = insertTestResultSchema.parse(req.body);
+      const result = await storage.createTestResult(resultData);
+      res.json(result);
+    } catch (error) {
+      console.error("Error creating test result:", error);
+      res.status(500).json({ message: "Failed to create test result" });
+    }
+  });
+
+  // Appointment routes
+  app.get(
+    "/api/appointments/upcoming",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const userId = req.user.id;
+        console.log(`[GET /api/appointments/upcoming] Fetching appointments for user ${userId}`);
+        const appointments = await storage.getUserUpcomingAppointments(userId);
+        console.log(`[GET /api/appointments/upcoming] Returning ${appointments.length} appointments`);
+        res.json(appointments);
+      } catch (error) {
+        console.error("Error fetching appointments:", error);
+        res.status(500).json({ message: "Failed to fetch appointments" });
+      }
+    },
+  );
+
+  app.post("/api/appointments", isAuthenticated, async (req: any, res) => {
+    try {
+      const appointmentData = insertAppointmentSchema.parse(req.body);
+      const appointment = await storage.createAppointment(appointmentData);
+      res.json(appointment);
+    } catch (error) {
+      console.error("Error creating appointment:", error);
+      res.status(500).json({ message: "Failed to create appointment" });
+    }
+  });
+
+  // Doctor routes
+  console.log("[Routes] Registering doctor routes...");
+  app.get("/api/doctors", async (req, res) => {
+    try {
+      const { query, location, specialty, bulkBilling, telehealth, weekendHours, experience, distance, sortBy } = req.query;
+      console.log(`[GET /api/doctors] Query params:`, { query, location, specialty, bulkBilling, telehealth, weekendHours, experience, distance, sortBy });
+      const doctors = await storage.searchDoctors(
+        query as string,
+        location as string,
+        specialty as string,
+        bulkBilling === "true" ? true : bulkBilling === "false" ? false : undefined,
+        sortBy as "rating" | "name" | "reviews" | "distance" | undefined,
+        telehealth === "true" ? true : undefined,
+        weekendHours === "true" ? true : undefined,
+        experience as string | undefined,
+        distance as string | undefined,
+      );
+      console.log(`[GET /api/doctors] Returning ${doctors.length} doctors`);
+      res.json(doctors);
+    } catch (error) {
+      console.error("Error searching doctors:", error);
+      res.status(500).json({ message: "Failed to search doctors" });
+    }
+  });
+
+  app.get("/api/doctors/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const doctor = await storage.getDoctor(id);
+      if (!doctor) {
+        return res.status(404).json({ message: "Doctor not found" });
+      }
+      res.json(doctor);
+    } catch (error) {
+      console.error("Error fetching doctor:", error);
+      res.status(500).json({ message: "Failed to fetch doctor" });
+    }
+  });
+
+  app.post("/api/doctors", async (req, res) => {
+    try {
+      const doctorData = insertDoctorSchema.parse(req.body);
+      const doctor = await storage.createDoctor(doctorData);
+      res.json(doctor);
+    } catch (error) {
+      console.error("Error creating doctor:", error);
+      res.status(500).json({ message: "Failed to create doctor" });
+    }
+  });
+
+  console.log("[Routes] Registering PATCH /api/doctors/:id");
+  app.patch("/api/doctors/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      console.log(`[PATCH /api/doctors/:id] Route hit with id: ${req.params.id}`);
+      const { id } = req.params;
+      // Note: In a production app, you'd check if user created the doctor or is admin
+      // For now, we'll allow any authenticated user to edit
+      const doctor = await storage.updateDoctor(id, req.body);
+      console.log(`[PATCH /api/doctors/:id] Successfully updated doctor: ${id}`);
+      res.json(doctor);
+    } catch (error: any) {
+      console.error("Error updating doctor:", error);
+      if (error.message === "Doctor not found") {
+        return res.status(404).json({ message: "Doctor not found" });
+      }
+      res.status(500).json({ message: "Failed to update doctor" });
+    }
+  });
+
+  console.log("[Routes] Registering DELETE /api/doctors/:id");
+  app.delete("/api/doctors/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      console.log(`[DELETE /api/doctors/:id] Route hit with id: ${req.params.id}`);
+      const { id } = req.params;
+      // Note: In a production app, you'd check if user created the doctor or is admin
+      // For now, we'll allow any authenticated user to delete
+      await storage.deleteDoctor(id);
+      console.log(`[DELETE /api/doctors/:id] Successfully deleted doctor: ${id}`);
+      res.json({ message: "Doctor deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting doctor:", error);
+      if (error.message === "Doctor not found") {
+        return res.status(404).json({ message: "Doctor not found" });
+      }
+      res.status(500).json({ message: "Failed to delete doctor" });
+    }
+  });
+
+  app.get("/api/doctors/:id/reviews", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const reviews = await storage.getDoctorReviews(id);
+      res.json(reviews);
+    } catch (error) {
+      console.error("Error fetching reviews:", error);
+      res.status(500).json({ message: "Failed to fetch reviews" });
+    }
+  });
+
+  app.post(
+    "/api/doctors/:id/reviews",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const reviewData = insertDoctorReviewSchema.parse({
+          ...req.body,
+          doctorId: id,
+          userId,
+        });
+        const review = await storage.createDoctorReview(reviewData);
+        res.json(review);
+      } catch (error) {
+        console.error("Error creating review:", error);
+        res.status(500).json({ message: "Failed to create review" });
+      }
+    },
+  );
+
+  app.patch(
+    "/api/doctors/:id/reviews/:reviewId",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { reviewId } = req.params;
+        const userId = req.user.id;
+        
+        // Check if review exists and belongs to user
+        const reviews = await storage.getDoctorReviews(req.params.id);
+        const review = reviews.find(r => r.id === reviewId);
+        
+        if (!review) {
+          return res.status(404).json({ message: "Review not found" });
+        }
+        
+        if (review.userId !== userId) {
+          return res.status(403).json({ message: "You can only edit your own reviews" });
+        }
+        
+        const updated = await storage.updateDoctorReview(reviewId, req.body);
+        res.json(updated);
+      } catch (error: any) {
+        console.error("Error updating review:", error);
+        if (error.message === "Review not found") {
+          return res.status(404).json({ message: "Review not found" });
+        }
+        res.status(500).json({ message: "Failed to update review" });
+      }
+    },
+  );
+
+  app.delete(
+    "/api/doctors/:id/reviews/:reviewId",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { reviewId } = req.params;
+        const userId = req.user.id;
+        
+        // Check if review exists and belongs to user
+        const reviews = await storage.getDoctorReviews(req.params.id);
+        const review = reviews.find(r => r.id === reviewId);
+        
+        if (!review) {
+          return res.status(404).json({ message: "Review not found" });
+        }
+        
+        if (review.userId !== userId) {
+          return res.status(403).json({ message: "You can only delete your own reviews" });
+        }
+        
+        await storage.deleteDoctorReview(reviewId);
+        res.json({ message: "Review deleted successfully" });
+      } catch (error: any) {
+        console.error("Error deleting review:", error);
+        if (error.message === "Review not found") {
+          return res.status(404).json({ message: "Review not found" });
+        }
+        res.status(500).json({ message: "Failed to delete review" });
+      }
+    },
+  );
+
+  // Forum routes
+  app.get("/api/forum/posts", async (req, res) => {
+    try {
+      const { category, limit } = req.query;
+      const posts = await storage.getForumPosts(
+        category as string,
+        limit ? parseInt(limit as string) : undefined,
+      );
+      res.json(posts);
+    } catch (error) {
+      console.error("Error fetching forum posts:", error);
+      res.status(500).json({ message: "Failed to fetch forum posts" });
+    }
+  });
+
+  app.get("/api/forum/posts/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const post = await storage.getForumPost(id);
+      if (!post) {
+        return res.status(404).json({ message: "Post not found" });
+      }
+      res.json(post);
+    } catch (error) {
+      console.error("Error fetching forum post:", error);
+      res.status(500).json({ message: "Failed to fetch forum post" });
+    }
+  });
+
+  app.post("/api/forum/posts", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const postData = insertForumPostSchema.parse({
+        ...req.body,
+        userId,
+      });
+      const post = await storage.createForumPost(postData);
+      res.json(post);
+    } catch (error) {
+      console.error("Error creating forum post:", error);
+      res.status(500).json({ message: "Failed to create forum post" });
+    }
+  });
+
+  app.delete("/api/forum/posts/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      await storage.deleteForumPost(id, userId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting forum post:", error);
+      if (error instanceof Error && error.message.includes("Unauthorized")) {
+        return res.status(403).json({ message: error.message });
+      }
+      res.status(500).json({ message: "Failed to delete forum post" });
+    }
+  });
+
+  app.get("/api/forum/posts/:id/comments", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const comments = await storage.getForumComments(id);
+      res.json(comments);
+    } catch (error) {
+      console.error("Error fetching comments:", error);
+      res.status(500).json({ message: "Failed to fetch comments" });
+    }
+  });
+
+  app.post(
+    "/api/forum/posts/:id/comments",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const commentData = insertForumCommentSchema.parse({
+          ...req.body,
+          postId: id,
+          userId,
+        });
+        const comment = await storage.createForumComment(commentData);
+        res.json(comment);
+      } catch (error) {
+        console.error("Error creating comment:", error);
+        res.status(500).json({ message: "Failed to create comment" });
+      }
+    },
+  );
+
+  app.post(
+    "/api/forum/posts/:id/like",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { id } = req.params;
+        await storage.likeForumPost(id);
+        res.json({ success: true });
+      } catch (error) {
+        console.error("Error liking post:", error);
+        res.status(500).json({ message: "Failed to like post" });
+      }
+    },
+  );
+
+  app.post(
+    "/api/forum/posts/:id/react",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { id } = req.params;
+        const { reaction } = req.body;
+        const userId = req.user.id;
+
+        if (!reaction || typeof reaction !== "string") {
+          return res.status(400).json({ message: "Reaction type is required" });
+        }
+
+        await storage.reactToForumPost(id, userId, reaction);
+        res.json({ success: true });
+      } catch (error) {
+        console.error("Error reacting to post:", error);
+        res.status(500).json({ message: "Failed to react to post" });
+      }
+    },
+  );
+
+  // Chat routes
+  app.get("/api/chat/messages", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const messages = await storage.getUserChatMessages(userId);
+      res.json(messages);
+    } catch (error) {
+      console.error("Error fetching chat messages:", error);
+      res.status(500).json({ message: "Failed to fetch chat messages" });
+    }
+  });
+
+  app.post("/api/chat/messages", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { content } = req.body;
+
+      // Save user message
+      await storage.createChatMessage({
+        userId,
+        content,
+        role: "user",
+      });
+
+      // Get conversation history
+      const history = await storage.getUserChatMessages(userId);
+      const conversationHistory = history.map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      }));
+
+      // Generate AI response
+      const aiResponse = await generateChatResponse(
+        content,
+        conversationHistory,
+      );
+
+      // Save AI response
+      const aiMessage = await storage.createChatMessage({
+        userId,
+        content: aiResponse.message,
+        role: "assistant",
+      });
+
+      res.json({
+        message: aiMessage,
+        suggestions: aiResponse.suggestions,
+      });
+    } catch (error) {
+      console.error("Error in chat:", error);
+      res.status(500).json({ message: "Failed to process chat message" });
+    }
+  });
+
+  // Event logging routes
+  app.get("/api/events", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const events = await storage.getUserEvents(userId);
+      res.json(events);
+    } catch (error) {
+      console.error("Error fetching events:", error);
+      res.status(500).json({ message: "Failed to fetch events" });
+    }
+  });
+
+  app.get("/api/events/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const event = await storage.getEventById(id);
+
+      if (!event) {
+        return res.status(404).json({ message: "Event not found" });
+      }
+
+      // Verify user owns this event
+      if (event.userId !== req.user.id) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      res.json(event);
+    } catch (error) {
+      console.error("Error fetching event:", error);
+      res.status(500).json({ message: "Failed to fetch event" });
+    }
+  });
+
+  app.get("/api/cycles/:cycleId/events", isAuthenticated, async (req: any, res) => {
+    try {
+      const { cycleId } = req.params;
+
+      // Verify user owns this cycle
+      const cycle = await storage.getCycleById(cycleId);
+      if (!cycle || cycle.userId !== req.user.id) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const events = await storage.getCycleEvents(cycleId);
+      res.json(events);
+    } catch (error) {
+      console.error("Error fetching cycle events:", error);
+      res.status(500).json({ message: "Failed to fetch cycle events" });
+    }
+  });
+
+  app.post("/api/events", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const eventData = req.body;
+
+      // Validate required fields
+      if (!eventData.eventType || !eventData.title || !eventData.date) {
+        return res.status(400).json({
+          message: "Event type, title, and date are required",
+        });
+      }
+
+      // If cycleId is provided, verify user owns the cycle
+      if (eventData.cycleId) {
+        const cycle = await storage.getCycleById(eventData.cycleId);
+        if (!cycle || cycle.userId !== userId) {
+          return res.status(403).json({ message: "Access denied to cycle" });
+        }
+      }
+
+      const newEvent = await storage.createEvent({
+        ...eventData,
+        userId,
+      });
+
+      // Send notifications for doctor_visit appointments
+      if (eventData.eventType === "doctor_visit" && eventData.doctorName) {
+        try {
+          // Get user information
+          const user = await storage.getUser(userId);
+          const patientName = user 
+            ? `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email || "Patient"
+            : "Patient";
+
+          // Get doctor information
+          const doctors = await storage.searchDoctors(eventData.doctorName);
+          const doctor = doctors.find(d => d.name === eventData.doctorName) || doctors[0];
+
+          if (doctor) {
+            // Notify doctor
+            await notifyDoctorOfAppointment({
+              doctorName: doctor.name,
+              doctorEmail: doctor.email || undefined,
+              doctorPhone: doctor.phone || undefined,
+              patientName,
+              appointmentDate: eventData.date,
+              appointmentTime: eventData.time || undefined,
+              location: eventData.location || doctor.location || undefined,
+              notes: eventData.personalNotes || undefined,
+            });
+
+            // Notify patient (if email available)
+            if (user?.email) {
+              await notifyPatientOfAppointment(
+                user.email,
+                patientName,
+                {
+                  doctorName: doctor.name,
+                  doctorEmail: doctor.email || undefined,
+                  doctorPhone: doctor.phone || undefined,
+                  patientName,
+                  appointmentDate: eventData.date,
+                  appointmentTime: eventData.time || undefined,
+                  location: eventData.location || doctor.location || undefined,
+                  notes: eventData.personalNotes || undefined,
+                }
+              );
+            }
+          } else {
+            console.warn(`[Events] Doctor "${eventData.doctorName}" not found in database. Skipping notifications.`);
+          }
+        } catch (notificationError) {
+          // Don't fail the request if notifications fail
+          console.error("[Events] Failed to send appointment notifications:", notificationError);
+        }
+      }
+
+      res.status(201).json(newEvent);
+    } catch (error) {
+      console.error("Error creating event:", error);
+      res.status(500).json({ message: "Failed to create event" });
+    }
+  });
+
+  app.patch("/api/events/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      const updates = req.body;
+
+      // Verify user owns this event
+      const existingEvent = await storage.getEventById(id);
+      if (!existingEvent) {
+        return res.status(404).json({ message: "Event not found" });
+      }
+      if (existingEvent.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const updatedEvent = await storage.updateEvent(id, updates);
+      res.json(updatedEvent);
+    } catch (error) {
+      console.error("Error updating event:", error);
+      res.status(500).json({ message: "Failed to update event" });
+    }
+  });
+
+  app.delete("/api/events/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+
+      // Verify user owns this event
+      const existingEvent = await storage.getEventById(id);
+      if (!existingEvent) {
+        return res.status(404).json({ message: "Event not found" });
+      }
+      if (existingEvent.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      await storage.deleteEvent(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting event:", error);
+      res.status(500).json({ message: "Failed to delete event" });
+    }
+  });
+
+  console.log("[Routes] All routes registered successfully");
+  const httpServer = createServer(app);
+  return httpServer;
+}

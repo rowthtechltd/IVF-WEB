@@ -1,0 +1,304 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Heart } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { supabase } from "@/lib/supabase";
+import { useToast } from "@/hooks/use-toast";
+import { Label } from "@/components/ui/label";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+
+const signupSchema = z.object({
+  firstName: z.string().min(1, "First name is required").max(50, "First name must be 50 characters or less"),
+  lastName: z.string().min(1, "Last name is required").max(50, "Last name must be 50 characters or less"),
+  email: z.string().email("Must be a valid email address"),
+  phoneNumber: z.string().optional().refine((val) => {
+    if (!val || val.trim() === "") return true;
+    const phoneRegex = /^[\d\s\+\-\(\)]+$/;
+    return phoneRegex.test(val) && val.replace(/\D/g, '').length >= 10;
+  }, "Please enter a valid phone number"),
+  dateOfBirth: z.string().refine((val) => {
+    const date = new Date(val);
+    const today = new Date();
+    const age = today.getFullYear() - date.getFullYear();
+    const monthDiff = today.getMonth() - date.getMonth();
+    
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < date.getDate())) {
+      return age - 1 >= 18;
+    }
+    return age >= 18;
+  }, "You must be 18 years or older"),
+  password: z.string()
+    .min(8, "Password must be at least 8 characters")
+    .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+    .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+    .regex(/[0-9!@#$%^&*(),.?":{}|<>]/, "Password must contain at least one number or symbol"),
+  confirmPassword: z.string().min(1, "Please confirm your password"),
+}).refine((data) => data.password === data.confirmPassword, {
+  message: "Passwords must match",
+  path: ["confirmPassword"],
+});
+
+type SignupFormData = z.infer<typeof signupSchema>;
+
+export default function Signup() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [isLoading, setIsLoading] = useState(false);
+
+  const form = useForm<SignupFormData>({
+    resolver: zodResolver(signupSchema),
+    defaultValues: {
+      firstName: "",
+      lastName: "",
+      email: "",
+      phoneNumber: "",
+      dateOfBirth: "",
+      password: "",
+      confirmPassword: "",
+    },
+  });
+
+  const onSubmit = async (data: SignupFormData) => {
+    setIsLoading(true);
+
+    try {
+      // Call backend proxy endpoint to avoid CORS issues
+      const response = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: data.email,
+          password: data.password,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          phoneNumber: data.phoneNumber || null,
+          dateOfBirth: data.dateOfBirth,
+        }),
+      });
+
+      const authData = await response.json();
+      console.log('Signup response:', authData);
+      if (!response.ok) {
+        throw new Error(authData.message || 'Signup failed');
+      }
+
+      // Set the session in Supabase client for subsequent authenticated requests
+      if (authData.session) {
+        await supabase.auth.setSession(authData.session);
+      }
+
+      if (authData.user) {
+        toast({
+          title: "Account created!",
+          description: "Welcome to Bloom. Let's get started!",
+        });
+        setLocation("/");
+      }
+    } catch (error: any) {
+      toast({
+        title: "Sign up failed",
+        description: error.message || "Unable to create account. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-sm mx-auto min-h-screen bg-background">
+      <div className="gradient-bg min-h-screen flex flex-col pb-8">
+        <div className="pt-8 pb-6 text-center">
+          <div className="w-16 h-16 bg-primary rounded-full mx-auto mb-3 flex items-center justify-center">
+            <Heart className="text-primary-foreground text-2xl" />
+          </div>
+          <h1 className="text-2xl font-bold text-foreground mb-1" data-testid="title-signup">
+            Create Your Account
+          </h1>
+          <p className="text-sm text-muted-foreground px-6" data-testid="text-subtitle">
+            Join Bloom and begin your personalized fertility journey
+          </p>
+        </div>
+
+        <div className="px-6">
+          <Card className="rounded-2xl p-6 shadow-sm">
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <FormField
+                  control={form.control}
+                  name="firstName"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-first-name">First Name *</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="Enter your first name"
+                          className="rounded-xl"
+                          data-testid="input-first-name"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="lastName"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-last-name">Last Name *</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="Enter your last name"
+                          className="rounded-xl"
+                          data-testid="input-last-name"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="email"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-email">Email Address *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="email"
+                          placeholder="Enter your email"
+                          className="rounded-xl"
+                          data-testid="input-email"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="phoneNumber"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-phone">Phone Number (Optional)</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="tel"
+                          placeholder="Enter your phone number"
+                          className="rounded-xl"
+                          data-testid="input-phone"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="dateOfBirth"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-dob">Date of Birth *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="date"
+                          className="rounded-xl"
+                          data-testid="input-dob"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-password">Password *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="password"
+                          placeholder="Min 8 chars, uppercase, lowercase, number/symbol"
+                          className="rounded-xl"
+                          data-testid="input-password"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="confirmPassword"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel data-testid="label-confirm-password">Confirm Password *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="password"
+                          placeholder="Re-enter your password"
+                          className="rounded-xl"
+                          data-testid="input-confirm-password"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <Button
+                  type="submit"
+                  className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold h-auto mt-6"
+                  disabled={isLoading}
+                  data-testid="button-create-account"
+                >
+                  {isLoading ? "Creating Account..." : "Create Account"}
+                </Button>
+              </form>
+            </Form>
+          </Card>
+
+          <div className="mt-4 text-center">
+            <p className="text-sm text-muted-foreground" data-testid="text-login-prompt">
+              Already have an account?{" "}
+              <Link href="/login">
+                <span className="text-primary font-semibold hover:underline cursor-pointer" data-testid="link-login">
+                  Sign In
+                </span>
+              </Link>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
