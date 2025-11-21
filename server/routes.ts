@@ -5,6 +5,7 @@ import { storage } from "./storage";
 import { setupAuth, isAuthenticated, getSupabaseClient, deleteSupabaseUser } from "./supabaseAuth";
 import { generateChatResponse, generateCycleInsight } from "./openai";
 import { notifyDoctorOfAppointment, notifyPatientOfAppointment } from "./notifications";
+import { generateCycleSummaryHTML, generateCycleSummaryCSV, generateCycleSummaryPDF } from "./reportGenerator";
 import {
   insertCycleSchema,
   insertMedicationSchema,
@@ -18,14 +19,19 @@ import {
   insertForumCommentSchema,
   insertChatMessageSchema,
 } from "@shared/schema";
-import fs from "fs";
-import path from "path";
-
 export async function registerRoutes(app: Express): Promise<Server> {
   console.log("[Routes] ========== REGISTERING ROUTES ==========");
   // Auth middleware
   await setupAuth(app);
   console.log("[Routes] Auth middleware setup complete");
+
+  // Seed medication info on startup
+  try {
+    await storage.ensureMedicationInfoSeeded();
+    console.log("[Routes] Medication info seeding check complete");
+  } catch (error) {
+    console.error("[Routes] Error seeding medication info:", error);
+  }
 
   // Health check endpoint (no auth required)
   app.get("/api/health", (req, res) => {
@@ -288,11 +294,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Cycle routes
   // Serve cycle template data
-  app.get("/api/cycles/templates", async (req, res) => {
+  app.get("/api/cycles/templates", async (_req, res) => {
     try {
-      const cyclesJsonPath = path.resolve(import.meta.dirname, "..", "public", "data", "cycles.json");
-      const cyclesData = JSON.parse(fs.readFileSync(cyclesJsonPath, "utf-8"));
-      res.json(cyclesData);
+      const templates = await storage.getCycleTemplateMap();
+      res.json(templates);
     } catch (error) {
       console.error("Error loading cycle templates:", error);
       res.status(500).json({ message: "Failed to load cycle templates" });
@@ -362,7 +367,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { id } = req.params;
       const userId = req.user.id;
-      const format = req.query.format || 'json'; // 'json' or 'html'
+      const format = (req.query.format as string) || "json"; // 'json' or 'html'
+      const exportType = (req.query.export as string) || null; // 'pdf' or 'csv'
 
       // Verify user owns this cycle
       const cycle = await storage.getCycleById(id);
@@ -371,19 +377,141 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const summary = await storage.getCycleSummary(id);
+      const user = await storage.getUser(userId);
+      const userName = user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : undefined;
 
-      if (format === 'html') {
-        const { generateCycleSummaryHTML } = await import("./reportGenerator");
-        const user = await storage.getUser(userId);
-        const userName = user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : undefined;
-        const html = generateCycleSummaryHTML(summary, userName);
-        res.setHeader('Content-Type', 'text/html');
-        res.send(html);
-      } else {
-        res.json(summary);
+      if (exportType === "csv") {
+        const csv = generateCycleSummaryCSV(summary, userName);
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="cycle-summary-${id}.csv"`);
+        return res.send(csv);
       }
+
+      if (exportType === "pdf") {
+        try {
+          console.log(`[PDF Export] Starting PDF generation for cycle ${id}`);
+          console.log(`[PDF Export] Summary data:`, {
+            cycle: summary.cycle?.id,
+            medications: summary.medications?.length || 0,
+            symptoms: summary.symptoms?.length || 0,
+            testResults: summary.testResults?.length || 0,
+            milestones: summary.milestones?.length || 0,
+            appointments: summary.appointments?.length || 0,
+            events: summary.events?.length || 0,
+          });
+          
+          const pdfBuffer = await generateCycleSummaryPDF(summary, userName);
+          
+          if (!pdfBuffer || pdfBuffer.length === 0) {
+            throw new Error("PDF buffer is empty after generation");
+          }
+          
+          console.log(`[PDF Export] PDF generated successfully, size: ${pdfBuffer.length} bytes`);
+          
+          res.setHeader("Content-Type", "application/pdf");
+          res.setHeader("Content-Disposition", `attachment; filename="cycle-summary-${id}.pdf"`);
+          res.setHeader("Content-Length", pdfBuffer.length.toString());
+          res.setHeader("Cache-Control", "no-cache");
+          return res.send(pdfBuffer);
+        } catch (pdfError) {
+          console.error("[PDF Export] PDF generation error:", pdfError);
+          if (pdfError instanceof Error) {
+            console.error("[PDF Export] Error stack:", pdfError.stack);
+          }
+          const errorMessage = pdfError instanceof Error ? pdfError.message : "Unknown error";
+          return res.status(500).json({ 
+            message: "Failed to generate PDF", 
+            error: errorMessage 
+          });
+        }
+      }
+
+      if (format === "html") {
+        const html = generateCycleSummaryHTML(summary, userName);
+        res.setHeader("Content-Type", "text/html");
+        return res.send(html);
+      }
+
+      return res.json(summary);
     } catch (error) {
       console.error("Error generating cycle summary:", error);
+      res.status(500).json({ message: "Failed to generate cycle summary" });
+    }
+  });
+
+  // Get or generate share token for a cycle
+  app.get("/api/cycles/:id/share-token", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+
+      // Verify user owns this cycle
+      const cycle = await storage.getCycleById(id);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const shareToken = await storage.getOrCreateShareToken(id);
+      res.json({ shareToken });
+    } catch (error) {
+      console.error("Error getting share token:", error);
+      res.status(500).json({ message: "Failed to get share token" });
+    }
+  });
+
+  // Public share endpoint (no authentication required)
+  app.get("/api/summary/share/:token", async (req, res) => {
+    try {
+      const { token } = req.params;
+      const format = (req.query.format as string) || "json"; // 'json' or 'html'
+      const exportType = (req.query.export as string) || null; // 'pdf' or 'csv'
+
+      // Find cycle by share token
+      const cycle = await storage.getCycleByShareToken(token);
+      if (!cycle) {
+        return res.status(404).json({ message: "Summary not found or link expired" });
+      }
+
+      const summary = await storage.getCycleSummary(cycle.id);
+      const user = await storage.getUser(cycle.userId);
+      const userName = user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : undefined;
+
+      if (exportType === "csv") {
+        const csv = generateCycleSummaryCSV(summary, userName);
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="cycle-summary-${cycle.id}.csv"`);
+        return res.send(csv);
+      }
+
+      if (exportType === "pdf") {
+        try {
+          const pdfBuffer = await generateCycleSummaryPDF(summary, userName);
+          if (!pdfBuffer || pdfBuffer.length === 0) {
+            throw new Error("PDF buffer is empty after generation");
+          }
+          res.setHeader("Content-Type", "application/pdf");
+          res.setHeader("Content-Disposition", `attachment; filename="cycle-summary-${cycle.id}.pdf"`);
+          res.setHeader("Content-Length", pdfBuffer.length.toString());
+          res.setHeader("Cache-Control", "no-cache");
+          return res.send(pdfBuffer);
+        } catch (pdfError) {
+          console.error("[PDF Export] PDF generation error:", pdfError);
+          return res.status(500).json({ 
+            message: "Failed to generate PDF", 
+            error: pdfError instanceof Error ? pdfError.message : "Unknown error" 
+          });
+        }
+      }
+
+      if (format === "html") {
+        const html = generateCycleSummaryHTML(summary, userName);
+        res.setHeader("Content-Type", "text/html");
+        return res.send(html);
+      }
+
+      return res.json(summary);
+    } catch (error) {
+      console.error("Error generating public cycle summary:", error);
       res.status(500).json({ message: "Failed to generate cycle summary" });
     }
   });
@@ -574,6 +702,94 @@ export async function registerRoutes(app: Express): Promise<Server> {
     },
   );
 
+  // Medication information endpoints (public - no auth required for reference data)
+  app.get("/api/medications/info", async (req, res) => {
+    try {
+      console.log("[Medication Info API] Fetching all medications...");
+      const medications = await storage.getAllMedicationInfo();
+      console.log(`[Medication Info API] Found ${medications.length} medications`);
+      res.json(medications);
+    } catch (error) {
+      console.error("Error fetching medication info:", error);
+      res.status(500).json({ message: "Failed to fetch medication information" });
+    }
+  });
+
+  // Manual trigger for seeding (for debugging)
+  app.post("/api/medications/info/seed", async (req, res) => {
+    try {
+      console.log("[Medication Info API] Manual seeding triggered...");
+      await storage.ensureMedicationInfoSeeded();
+      const medications = await storage.getAllMedicationInfo();
+      res.json({ 
+        message: "Seeding completed", 
+        count: medications.length,
+        medications 
+      });
+    } catch (error) {
+      console.error("Error seeding medication info:", error);
+      res.status(500).json({ message: "Failed to seed medication information", error: String(error) });
+    }
+  });
+
+  app.get("/api/medications/info/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      console.log(`[Medication Info API] Looking up medication by ID: "${id}"`);
+      
+      const medication = await storage.getMedicationInfoById(id);
+      if (!medication) {
+        console.log(`[Medication Info API] Medication not found: "${id}"`);
+        return res.status(404).json({ message: "Medication not found" });
+      }
+      
+      console.log(`[Medication Info API] Found medication: ${medication.name}`);
+      res.json(medication);
+    } catch (error) {
+      console.error("Error fetching medication info:", error);
+      res.status(500).json({ message: "Failed to fetch medication information" });
+    }
+  });
+
+  // Create new medication info (admin/public - for adding custom medications)
+  app.post("/api/medications/info", async (req, res) => {
+    try {
+      const { name, generic, class: medClass, purpose, route, timing, commonSideEffects, seriousSideEffects, monitoringNotes, patientNotes, reference, videoLink } = req.body;
+      
+      if (!name || !generic || !medClass || !purpose || !route || !timing) {
+        return res.status(400).json({ message: "Missing required fields: name, generic, class, purpose, route, timing" });
+      }
+
+      // Generate ID from name (lowercase, replace spaces with underscores)
+      const id = name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+      
+      const newMedication = await storage.createMedicationInfo({
+        id,
+        name,
+        generic,
+        class: medClass,
+        purpose,
+        route,
+        timing,
+        commonSideEffects: commonSideEffects || [],
+        seriousSideEffects: seriousSideEffects || [],
+        monitoringNotes: monitoringNotes || null,
+        patientNotes: patientNotes || null,
+        reference: reference || null,
+        videoLink: videoLink || null,
+      });
+
+      console.log(`[Medication Info API] Created new medication: ${newMedication.name}`);
+      res.status(201).json(newMedication);
+    } catch (error: any) {
+      console.error("Error creating medication info:", error);
+      if (error?.code === '23505') {
+        return res.status(409).json({ message: "Medication with this name already exists" });
+      }
+      res.status(500).json({ message: "Failed to create medication information" });
+    }
+  });
+
   app.post("/api/medications", isAuthenticated, async (req: any, res) => {
     try {
       const medicationData = insertMedicationSchema.parse(req.body);
@@ -733,7 +949,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/appointments", isAuthenticated, async (req: any, res) => {
     try {
-      const appointmentData = insertAppointmentSchema.parse(req.body);
+      const payload = { ...req.body };
+
+      if (payload.date) {
+        const dateValue = new Date(payload.date);
+        if (isNaN(dateValue.getTime())) {
+          return res.status(400).json({ message: "Invalid appointment date" });
+        }
+        payload.date = dateValue;
+      }
+
+      const appointmentData = insertAppointmentSchema.parse(payload);
       const appointment = await storage.createAppointment(appointmentData);
       res.json(appointment);
     } catch (error) {

@@ -94,18 +94,34 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
 
     console.log(`[Auth] User authenticated:`, user.id);
 
-    // CRITICAL: Check if user exists in database before allowing access
-    // If user was deleted, they shouldn't be able to authenticate
-    const existingUser = await storage.getUser(user.id);
+    // Check if user exists in database
+    let existingUser = await storage.getUser(user.id);
+    
+    // If user doesn't exist in database but is authenticated in Supabase,
+    // this might be a signup that didn't complete. Auto-create the user.
     if (!existingUser) {
-      console.error(`[Auth] ERROR: User ${user.id} authenticated in Supabase but does not exist in database - account may have been deleted`);
-      return res.status(403).json({ 
-        message: "Account not found. This account may have been deleted.",
-        error: "ACCOUNT_DELETED"
-      });
+      console.warn(`[Auth] WARNING: User ${user.id} authenticated in Supabase but does not exist in database - auto-creating user record`);
+      try {
+        // Auto-create user in database from Supabase auth data
+        existingUser = await storage.upsertUser({
+          id: user.id,
+          email: user.email || "",
+          firstName: user.user_metadata?.firstName || "",
+          lastName: user.user_metadata?.lastName || "",
+          profileImageUrl: user.user_metadata?.profileImageUrl || null,
+        });
+        console.log(`[Auth] Successfully auto-created user record for ${user.id}`);
+      } catch (error: any) {
+        console.error(`[Auth] ERROR: Failed to auto-create user record:`, error);
+        // If we can't create the user, return error
+        return res.status(403).json({ 
+          message: "Account not found. This account may have been deleted.",
+          error: "ACCOUNT_DELETED"
+        });
+      }
     }
 
-    // User exists - update metadata if needed (but don't recreate if deleted)
+    // User exists - update metadata if needed
     const dbUser = await storage.updateUserProfile(user.id, {
       email: user.email || existingUser.email,
       firstName: user.user_metadata?.firstName || existingUser.firstName,

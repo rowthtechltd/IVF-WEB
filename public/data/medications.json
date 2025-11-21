@@ -20,7 +20,8 @@
       ],
       "monitoringNotes": "Regular transvaginal ultrasounds and estradiol blood tests to titrate dose",
       "patientNotes": "Rotate injection sites; follow clinic dosage instructions precisely",
-      "reference": "TGA product info / clinic leaflets"
+      "reference": "TGA product info / clinic leaflets",
+      "videoLink": ""
     },
     {
       "id": "puregon",
@@ -40,7 +41,8 @@
       ],
       "monitoringNotes": "Regular scans & estradiol",
       "patientNotes": "Pre-fill pens or cartridges; keep refrigerated",
-      "reference": "TGA / clinic materials"
+      "reference": "TGA / clinic materials",
+      "videoLink": ""
     },
     {
       "id": "menopur",
@@ -61,7 +63,8 @@
       ],
       "monitoringNotes": "Monitor via scans & E2; hMG may be chosen in certain responders",
       "patientNotes": "Follow mixing instructions if using vial",
-      "reference": "TGA / clinic guidance"
+      "reference": "TGA / clinic guidance",
+      "videoLink": ""
     },
     {
       "id": "orgalutran",
@@ -81,7 +84,8 @@
       ],
       "monitoringNotes": "Clinic monitors LH/E2 and follicle size; antagonist used to time ovulation prevention",
       "patientNotes": "Administer at same time daily",
-      "reference": "TGA / clinic leaflet"
+      "reference": "TGA / clinic leaflet",
+      "videoLink": ""
     },
     {
       "id": "cetrotide",
@@ -100,7 +104,8 @@
       ],
       "monitoringNotes": "Monitoring as above",
       "patientNotes": "Follow clinic instructions",
-      "reference": "TGA/clinic resources"
+      "reference": "TGA/clinic resources",
+      "videoLink": ""
     },
     {
       "id": "lucrin",
@@ -119,7 +124,8 @@
       ],
       "monitoringNotes": "Monitoring depends on use (downregulation vs trigger)",
       "patientNotes": "If used long-term, expect initial flare then suppression",
-      "reference": "Clinic protocol / TGA"
+      "reference": "Clinic protocol / TGA",
+      "videoLink": ""
     },
     {
       "id": "ovidrel",
@@ -139,7 +145,8 @@
       ],
       "monitoringNotes": "Very strict timing; clinic gives exact time",
       "patientNotes": "Set multiple alarms; confirm time with clinic",
-      "reference": "TGA / clinic protocols"
+      "reference": "TGA / clinic protocols",
+      "videoLink": ""
     },
     {
       "id": "pregnyl",
@@ -157,7 +164,8 @@
       ],
       "monitoringNotes": "Timing per clinic",
       "patientNotes": "Follow clinic instruction for route",
-      "reference": "TGA product info"
+      "reference": "TGA product info",
+      "videoLink": ""
     },
     {
       "id": "lucrin_trigger",
@@ -176,7 +184,8 @@
       ],
       "monitoringNotes": "Clinic will advise luteal support adjustments",
       "patientNotes": "May be used if OHSS risk high",
-      "reference": "Clinic protocols"
+      "reference": "Clinic protocols",
+      "videoLink": ""
     },
     {
       "id": "crinone",
@@ -196,7 +205,8 @@
       ],
       "monitoringNotes": "Clinic advises duration based on protocol",
       "patientNotes": "Use as directed; avoid intercourse/insert until advised",
-      "reference": "TGA / product leaflet"
+      "reference": "TGA / product leaflet",
+      "videoLink": ""
     },
     {
       "id": "utrogestan",
@@ -216,7 +226,8 @@
       ],
       "monitoringNotes": "Monitor symptoms; confirm dosing schedule with clinic",
       "patientNotes": "If drowsy, avoid driving after oral dose",
-      "reference": "Product leaflet / clinic guidance"
+      "reference": "Product leaflet / clinic guidance",
+      "videoLink": ""
     },
     {
       "id": "progesterone_im",
@@ -235,7 +246,8 @@
       ],
       "monitoringNotes": "Clinic-administered injections; monitor for local reaction",
       "patientNotes": "IM injections are painful — arrange help",
-      "reference": "Clinic protocol"
+      "reference": "Clinic protocol",
+      "videoLink": ""
     }
   ]
 }

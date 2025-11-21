@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -10,16 +10,65 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Calendar } from "@/components/ui/calendar";
-import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
-import type { Cycle, Medication, Symptom } from "@shared/schema";
+import type { Cycle, Medication, Symptom, Appointment, TestResult, Milestone, Event } from "@shared/schema";
 import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase } from "@/lib/cycleUtils";
-import { loadMedicationData, getMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
+import { loadMedicationData, getMedicationInfo, getMedicationInfoById, createMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
+
+interface CycleSummaryData {
+  cycle: Cycle;
+  medications: Medication[];
+  symptoms: Symptom[];
+  testResults: TestResult[];
+  milestones: Milestone[];
+  appointments: Appointment[];
+  events: Event[];
+}
+
+const formatDisplayDate = (value: string | Date | null | undefined) => {
+  if (!value) return "-";
+  return new Date(value).toLocaleDateString("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const formatDisplayDateTime = (value: string | Date | null | undefined) => {
+  if (!value) return "-";
+  return new Date(value).toLocaleString("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const toSentenceCase = (value?: string | null) => {
+  if (!value) return "-";
+  return value.charAt(0).toUpperCase() + value.slice(1);
+};
+
+const SummarySection = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div className="space-y-3">
+    <h4 className="font-semibold text-foreground">{title}</h4>
+    {children}
+  </div>
+);
+
+const EmptySummaryState = ({ message }: { message: string }) => (
+  <div className="p-4 text-sm text-muted-foreground border border-dashed rounded-lg">{message}</div>
+);
 
 export default function Tracking() {
   const queryClient = useQueryClient();
@@ -65,43 +114,112 @@ export default function Tracking() {
   const [medicationEndDate, setMedicationEndDate] = useState<Date>(new Date());
   const [selectedMedicationInfo, setSelectedMedicationInfo] = useState<MedicationInfo | null>(null);
   const [showMedicationInfo, setShowMedicationInfo] = useState(false);
+  const [showCreateMedicationInfo, setShowCreateMedicationInfo] = useState(false);
+  const [newMedicationInfo, setNewMedicationInfo] = useState({
+    name: "",
+    generic: "",
+    class: "",
+    purpose: "",
+    route: "",
+    timing: "",
+    commonSideEffects: [] as string[],
+    seriousSideEffects: [] as string[],
+    monitoringNotes: "",
+    patientNotes: "",
+    reference: "",
+    videoLink: "",
+  });
   const [showAddEvent, setShowAddEvent] = useState(false);
   const [eventTitle, setEventTitle] = useState("");
   const [eventDate, setEventDate] = useState<Date>(new Date());
   const [eventTime, setEventTime] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
+  const [eventNotes, setEventNotes] = useState("");
+  const [eventType, setEventType] = useState("general_note");
+  const [summaryCycle, setSummaryCycle] = useState<Cycle | null>(null);
+  const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "csv" | null>(null);
   
   // Load cycle-specific milestones from JSON
   const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
   const [selectedMilestoneDetails, setSelectedMilestoneDetails] = useState<any>(null);
-  const [eventLocation, setEventLocation] = useState("");
-  const [eventNotes, setEventNotes] = useState("");
   const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
   
   const [location] = useLocation();
+
+  const { data: activeCycle } = useQuery<Cycle>({
+    queryKey: ["/api/cycles/active"],
+  });
+
+  const { data: allCycles = [] } = useQuery<Cycle[]>({
+    queryKey: ["/api/cycles"],
+  });
 
   // Handle URL parameters to set initial tab and trigger actions
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const tab = searchParams.get('tab');
     const action = searchParams.get('action');
+    const eventTypeParam = searchParams.get('eventType');
+    const requestedDateParam = searchParams.get('date');
+    const viewSummaryParam = searchParams.get('viewSummary');
 
-    // Set the active tab based on URL parameter
+    let requestedDate: Date | null = null;
+    if (requestedDateParam) {
+      const parsed = new Date(`${requestedDateParam}T00:00:00`);
+      if (!isNaN(parsed.getTime())) {
+        requestedDate = parsed;
+        setEventDate(parsed);
+      }
+    }
+
     if (tab) {
       setActiveTab(tab);
     }
 
-    // Trigger specific actions based on URL parameter
+    if (eventTypeParam) {
+      setEventType(eventTypeParam);
+    }
+
     if (action === 'add-test') {
       setShowAddTest(true);
     } else if (action === 'add-event') {
       setShowAddEvent(true);
+      if (eventTypeParam === 'doctor_visit' && !eventTitle) {
+        setEventTitle("Doctor appointment");
+      }
+      if (requestedDate) {
+        setEventDate(requestedDate);
+      }
     } else if (action === 'add-medication') {
       setShowAddMedication(true);
     }
-  }, [location]);
 
-  const { data: activeCycle } = useQuery<Cycle>({
-    queryKey: ["/api/cycles/active"],
+    // Handle viewSummary parameter - open summary for specified cycle
+    if (viewSummaryParam && allCycles.length > 0) {
+      const cycle = allCycles.find(c => c.id === viewSummaryParam);
+      if (cycle) {
+        setSummaryCycle(cycle);
+        setActiveTab('cycle');
+      }
+    }
+  }, [location, allCycles]);
+
+  const summaryCycleId = summaryCycle?.id ?? null;
+  const {
+    data: cycleSummaryData,
+    isFetching: summaryLoading,
+    isError: summaryError,
+  } = useQuery<CycleSummaryData>({
+    queryKey: ["cycle-summary", summaryCycleId],
+    queryFn: async () => {
+      if (!summaryCycleId) {
+        throw new Error("Cycle not selected");
+      }
+      const response = await apiRequest("GET", `/api/cycles/${summaryCycleId}/summary`);
+      return (await response.json()) as CycleSummaryData;
+    },
+    enabled: Boolean(summaryCycleId),
+    staleTime: 0,
   });
   
   // Load cycle-specific milestones from JSON
@@ -134,6 +252,18 @@ export default function Tracking() {
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "events"] : [],
     enabled: !!activeCycle,
   });
+
+  const lastCompletedCycle = useMemo(() => {
+    if (!allCycles.length) return null;
+    const completed = allCycles
+      .filter((cycle) => cycle.status === "completed")
+      .sort((a, b) => {
+        const dateA = new Date(a.endDate || a.updatedAt || a.startDate || "").getTime();
+        const dateB = new Date(b.endDate || b.updatedAt || b.startDate || "").getTime();
+        return dateB - dateA;
+      });
+    return completed[0] || null;
+  }, [allCycles]);
 
   // Filter medications for today
   const todaysMedications = medications.filter((medication) => {
@@ -278,16 +408,26 @@ export default function Tracking() {
   };
 
   const finishCycleMutation = useMutation({
-    mutationFn: async (data: any) => {
-      await apiRequest("PATCH", `/api/cycles/${activeCycle?.id}`, data);
+    mutationFn: async ({ cycle, updates }: { cycle: Cycle; updates: any }) => {
+      await apiRequest("PATCH", `/api/cycles/${cycle.id}`, updates);
+      return { cycle, updates };
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
       toast({
-        title: "Cycle completed",
-        description: "Your cycle has been marked as completed.",
+        title: variables.updates.status === "completed" ? "Cycle completed" : "Cycle updated",
+        description:
+          variables.updates.status === "completed"
+            ? "Your cycle has been marked as completed."
+            : variables.updates.status === "cancelled"
+              ? "Your cycle has been cancelled."
+              : "Cycle status updated.",
       });
       setShowCycleActions(false);
+      if (variables.updates.status === "completed") {
+        setSummaryCycle(variables.cycle);
+      }
     },
     onError: () => {
       toast({
@@ -302,9 +442,12 @@ export default function Tracking() {
     if (!activeCycle) return;
     
     finishCycleMutation.mutate({
-      status: "completed",
-      endDate: new Date().toISOString().split('T')[0],
-      result: result
+      cycle: activeCycle,
+      updates: {
+        status: "completed",
+        endDate: new Date().toISOString().split('T')[0],
+        result: result,
+      },
     });
   };
 
@@ -417,8 +560,11 @@ export default function Tracking() {
     if (!activeCycle) return;
     
     finishCycleMutation.mutate({
-      status: "cancelled",
-      endDate: new Date().toISOString().split('T')[0]
+      cycle: activeCycle,
+      updates: {
+        status: "cancelled",
+        endDate: new Date().toISOString().split('T')[0],
+      },
     });
   };
 
@@ -455,6 +601,126 @@ export default function Tracking() {
       toast({
         title: "Error",
         description: "Failed to generate summary report. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleOpenSummary = (cycle?: Cycle | null) => {
+    if (!cycle) return;
+    setSummaryCycle(cycle);
+  };
+
+  const handleCloseSummary = () => {
+    setSummaryCycle(null);
+  };
+
+  const handleDownloadSummary = async (format: "pdf" | "csv", cycle?: Cycle | null) => {
+    const targetCycle = cycle ?? summaryCycle;
+    if (!targetCycle) {
+      toast({
+        title: "Error",
+        description: "No cycle selected for download.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      setDownloadingFormat(format);
+      
+      // Use fetch directly instead of apiRequest to have more control
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = {};
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`;
+      }
+
+      const response = await fetch(`/api/cycles/${targetCycle.id}/summary?export=${format}`, {
+        method: "GET",
+        headers,
+        credentials: "include",
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        try {
+          const error = JSON.parse(errorText);
+          throw new Error(error.message || error.error || `Server returned ${response.status}`);
+        } catch {
+          throw new Error(errorText || `Server returned ${response.status}`);
+        }
+      }
+
+      // Get the blob directly
+      const blob = await response.blob();
+      
+      // Check if blob is empty
+      if (blob.size === 0) {
+        throw new Error("Downloaded file is empty");
+      }
+
+      // If content-type is JSON, it's probably an error message
+      const contentType = response.headers.get("content-type");
+      if (contentType && contentType.includes("application/json")) {
+        const text = await blob.text();
+        try {
+          const error = JSON.parse(text);
+          throw new Error(error.message || error.error || "Export failed");
+        } catch {
+          throw new Error("Server returned an error");
+        }
+      }
+
+      // Create download link
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const fileName = `cycle-summary-${targetCycle.type}-${targetCycle.id.slice(0, 6)}.${format}`;
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      
+      toast({
+        title: format === "pdf" ? "PDF ready" : "CSV ready",
+        description: `${format.toUpperCase()} download started.`,
+      });
+    } catch (error) {
+      console.error("Error downloading summary:", error);
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      toast({
+        title: "Download failed",
+        description: errorMessage || "Unable to download the summary. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingFormat(null);
+    }
+  };
+
+  const handleCopySummaryLink = async (cycle?: Cycle | null) => {
+    const targetCycle = cycle ?? summaryCycle;
+    if (!targetCycle || typeof navigator === "undefined" || !navigator.clipboard) return;
+
+    try {
+      // Get or generate share token
+      const response = await apiRequest("GET", `/api/cycles/${targetCycle.id}/share-token`);
+      const { shareToken } = await response.json();
+      
+      // Create a public share link that works without login
+      const shareUrl = `${window.location.origin}/share/${shareToken}`;
+      await navigator.clipboard.writeText(shareUrl);
+      toast({
+        title: "Link copied",
+        description: "Public share link copied. Anyone with this link can view the summary.",
+      });
+    } catch (error) {
+      console.error("Error copying summary link:", error);
+      toast({
+        title: "Copy failed",
+        description: "Unable to copy the link. Please try again.",
         variant: "destructive",
       });
     }
@@ -903,60 +1169,40 @@ export default function Tracking() {
     return "Pending";
   };
 
-  // Load medication data
-  const [commonMedications, setCommonMedications] = useState<Array<{name: string, type: string, category: string}>>([]);
-  
-  useEffect(() => {
-    const loadMedications = async () => {
+  // Load medication data from backend using React Query
+  const { data: medicationInfoList = [], refetch: refetchMedicationInfo, isLoading: isLoadingMedications, error: medicationError } = useQuery({
+    queryKey: ["medicationInfo"],
+    queryFn: async () => {
+      console.log('[Medications] Fetching from API...');
       try {
-        console.log('[Medications] Loading medication data...');
-        const medications = await loadMedicationData();
-        console.log('[Medications] Loaded medications:', medications.length, medications.map(m => m.name));
-        
+        const medications = await loadMedicationData(false);
+        console.log('[Medications] Fetched medications:', medications.length);
+        console.log('[Medications] Medication names:', medications.map(m => m.name).join(', '));
         if (medications.length === 0) {
-          console.warn('[Medications] No medications loaded, using fallback');
-          // Fallback to basic list if JSON fails to load
-          setCommonMedications([
-            { name: "Gonal-F", type: "hormone", category: "Recombinant FSH" },
-            { name: "Puregon", type: "hormone", category: "Recombinant FSH" },
-            { name: "Menopur", type: "hormone", category: "hMG" },
-            { name: "Orgalutran", type: "hormone", category: "GnRH Antagonist" },
-            { name: "Cetrotide", type: "hormone", category: "GnRH Antagonist" },
-            { name: "Lucrin", type: "hormone", category: "GnRH Agonist" },
-            { name: "Ovidrel", type: "hormone", category: "hCG Trigger" },
-            { name: "Pregnyl", type: "hormone", category: "hCG Trigger" },
-            { name: "Crinone", type: "progesterone", category: "Progesterone" },
-            { name: "Utrogestan", type: "progesterone", category: "Progesterone" }
-          ]);
-        } else {
-          // Map to the format expected by the UI
-          const mappedMedications = medications.map(med => ({
-            name: med.name,
-            type: med.class.toLowerCase().replace(/\s+/g, '-'), // Convert class to type format
-            category: med.class // Use class as category
-          }));
-          console.log('[Medications] Mapped medications:', mappedMedications.length, mappedMedications.map(m => m.name));
-          setCommonMedications(mappedMedications);
+          console.warn('[Medications] No medications found in database. Seeding may be needed.');
         }
+        return medications;
       } catch (error) {
-        console.error('[Medications] Error loading medications:', error);
-        // Fallback to basic list if JSON fails to load
-        setCommonMedications([
-          { name: "Gonal-F", type: "hormone", category: "Recombinant FSH" },
-          { name: "Puregon", type: "hormone", category: "Recombinant FSH" },
-          { name: "Menopur", type: "hormone", category: "hMG" },
-          { name: "Orgalutran", type: "hormone", category: "GnRH Antagonist" },
-          { name: "Cetrotide", type: "hormone", category: "GnRH Antagonist" },
-          { name: "Lucrin", type: "hormone", category: "GnRH Agonist" },
-          { name: "Ovidrel", type: "hormone", category: "hCG Trigger" },
-          { name: "Pregnyl", type: "hormone", category: "hCG Trigger" },
-          { name: "Crinone", type: "progesterone", category: "Progesterone" },
-          { name: "Utrogestan", type: "progesterone", category: "Progesterone" }
-        ]);
+        console.error('[Medications] Error in queryFn:', error);
+        throw error;
       }
-    };
-    loadMedications();
-  }, []);
+    },
+    retry: 2,
+    staleTime: 0, // Always refetch to get latest data
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+  });
+
+  // Map medication info to the format expected by the UI
+  const commonMedications = React.useMemo(() => {
+    console.log('[Medications] Mapping medications, count:', medicationInfoList.length);
+    return medicationInfoList.map(med => ({
+      id: med.id,
+      name: med.name,
+      type: med.class.toLowerCase().replace(/\s+/g, '-'), // Convert class to type format
+      category: med.class // Use class as category
+    }));
+  }, [medicationInfoList]);
 
   const filteredMedications = commonMedications.filter(med => {
     const searchMatch = med.name.toLowerCase().includes(medicationSearch.toLowerCase());
@@ -1043,6 +1289,36 @@ export default function Tracking() {
                   </div>
                 </div>
                 
+                {lastCompletedCycle && (
+                  <div className="p-4 mb-4 border border-dashed border-border rounded-xl bg-muted/40">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-foreground">
+                          Last cycle summary ready
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {lastCompletedCycle.type.toUpperCase()} • Ended {formatDisplayDate(lastCompletedCycle.endDate || lastCompletedCycle.updatedAt || lastCompletedCycle.startDate)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => handleOpenSummary(lastCompletedCycle)}>
+                          <FileText size={14} className="mr-1" />
+                          View summary
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDownloadSummary("pdf", lastCompletedCycle)}
+                          disabled={downloadingFormat === "pdf"}
+                        >
+                          <Download size={14} className="mr-1" />
+                          {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-4">
                   <div>
                     <Label htmlFor="cycle-type" className="text-sm font-medium text-foreground">
@@ -1399,6 +1675,272 @@ export default function Tracking() {
                   </DialogContent>
                 </Dialog>
 
+                <Dialog open={!!summaryCycle} onOpenChange={(open) => {
+                  if (!open) {
+                    handleCloseSummary();
+                  }
+                }}>
+                  <DialogContent className="max-w-4xl">
+                    <DialogHeader>
+                      <DialogTitle className="text-lg font-semibold text-foreground">
+                        {summaryCycle ? `${summaryCycle.type.toUpperCase()} cycle summary` : "Cycle summary"}
+                      </DialogTitle>
+                      <DialogDescription>
+                        Download, share, or review everything logged during this treatment cycle.
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      <Button
+                        size="sm"
+                        className="bg-blue-600 text-white hover:bg-blue-700"
+                        onClick={() => handleDownloadSummary("pdf")}
+                        disabled={downloadingFormat === "pdf" || !summaryCycle}
+                      >
+                        <Download size={14} className="mr-1" />
+                        {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleDownloadSummary("csv")}
+                        disabled={downloadingFormat === "csv" || !summaryCycle}
+                      >
+                        {downloadingFormat === "csv" ? "Preparing..." : "Export CSV"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleCopySummaryLink()}
+                        disabled={!summaryCycle}
+                      >
+                        <Copy size={14} className="mr-1" />
+                        Copy share link
+                      </Button>
+                    </div>
+
+                    <ScrollArea className="max-h-[60vh] pr-4">
+                      {summaryLoading && (
+                        <div className="py-10 text-center text-sm text-muted-foreground">
+                          Gathering your cycle data...
+                        </div>
+                      )}
+                      {!summaryLoading && summaryError && (
+                        <EmptySummaryState message="Unable to load summary. Please try again." />
+                      )}
+                      {!summaryLoading && !summaryError && cycleSummaryData && (
+                        <div className="space-y-6">
+                          <SummarySection title="Cycle Overview">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              {[
+                                { label: "Cycle type", value: cycleSummaryData.cycle.type?.toUpperCase() || "-" },
+                                { label: "Status", value: toSentenceCase(cycleSummaryData.cycle.status) },
+                                { label: "Result", value: cycleSummaryData.cycle.result ? toSentenceCase(cycleSummaryData.cycle.result) : "-" },
+                                { label: "Start date", value: formatDisplayDate(cycleSummaryData.cycle.startDate) },
+                                { label: "End date", value: cycleSummaryData.cycle.endDate ? formatDisplayDate(cycleSummaryData.cycle.endDate) : "Ongoing" },
+                                { label: "Clinic", value: cycleSummaryData.cycle.clinic || "-" },
+                                { label: "Doctor", value: cycleSummaryData.cycle.doctor || "-" },
+                              ].map((item) => (
+                                <div key={item.label} className="p-3 bg-muted/30 rounded-lg">
+                                  <p className="text-xs uppercase text-muted-foreground tracking-wide">{item.label}</p>
+                                  <p className="text-sm font-medium text-foreground">{item.value}</p>
+                                </div>
+                              ))}
+                            </div>
+                            {cycleSummaryData.cycle.notes && (
+                              <p className="text-sm text-muted-foreground mt-3">
+                                <strong>Notes:</strong> {cycleSummaryData.cycle.notes}
+                              </p>
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Treatment Milestones">
+                            {cycleSummaryData.milestones.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Milestone</TableHead>
+                                    <TableHead>Expected</TableHead>
+                                    <TableHead>Start</TableHead>
+                                    <TableHead>End</TableHead>
+                                    <TableHead>Status</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.milestones.map((milestone) => (
+                                    <TableRow key={milestone.id}>
+                                      <TableCell className="font-medium">{milestone.title}</TableCell>
+                                      <TableCell>{formatDisplayDate(milestone.date)}</TableCell>
+                                      <TableCell>{milestone.startDate ? formatDisplayDate(milestone.startDate) : "-"}</TableCell>
+                                      <TableCell>{milestone.endDate ? formatDisplayDate(milestone.endDate) : "-"}</TableCell>
+                                      <TableCell>{toSentenceCase(milestone.status)}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No milestones recorded" />
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Medications">
+                            {cycleSummaryData.medications.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Medication</TableHead>
+                                    <TableHead>Dosage</TableHead>
+                                    <TableHead>Frequency</TableHead>
+                                    <TableHead>Schedule</TableHead>
+                                    <TableHead>Start</TableHead>
+                                    <TableHead>End</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.medications.map((medication) => (
+                                    <TableRow key={medication.id}>
+                                      <TableCell className="font-medium">{medication.name}</TableCell>
+                                      <TableCell>{medication.dosage}</TableCell>
+                                      <TableCell>{medication.frequency}</TableCell>
+                                      <TableCell>{medication.time || "-"}</TableCell>
+                                      <TableCell>{formatDisplayDate(medication.startDate)}</TableCell>
+                                      <TableCell>{medication.endDate ? formatDisplayDate(medication.endDate) : "Ongoing"}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No medications recorded" />
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Test Results">
+                            {cycleSummaryData.testResults.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Date</TableHead>
+                                    <TableHead>Type</TableHead>
+                                    <TableHead>Name</TableHead>
+                                    <TableHead>Value</TableHead>
+                                    <TableHead>Reference</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.testResults.map((test) => (
+                                    <TableRow key={test.id}>
+                                      <TableCell>{formatDisplayDate(test.date)}</TableCell>
+                                      <TableCell>{test.type}</TableCell>
+                                      <TableCell className="font-medium">{test.name}</TableCell>
+                                      <TableCell>{test.value ? `${test.value}${test.unit ? ` ${test.unit}` : ""}` : "-"}</TableCell>
+                                      <TableCell>{test.referenceRange || "-"}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No test results recorded" />
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Symptoms Log">
+                            {cycleSummaryData.symptoms.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Date</TableHead>
+                                    <TableHead>Mood</TableHead>
+                                    <TableHead>Bloating</TableHead>
+                                    <TableHead>Fatigue</TableHead>
+                                    <TableHead>Nausea</TableHead>
+                                    <TableHead>Headache</TableHead>
+                                    <TableHead>Mood Swings</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.symptoms.map((symptom) => (
+                                    <TableRow key={symptom.id}>
+                                      <TableCell>{formatDisplayDate(symptom.date)}</TableCell>
+                                      <TableCell>{symptom.mood || "-"}</TableCell>
+                                      <TableCell>{symptom.bloating ? `${symptom.bloating}/5` : "-"}</TableCell>
+                                      <TableCell>{symptom.fatigue ? `${symptom.fatigue}/5` : "-"}</TableCell>
+                                      <TableCell>{symptom.nausea ? `${symptom.nausea}/5` : "-"}</TableCell>
+                                      <TableCell>{symptom.headache ? `${symptom.headache}/5` : "-"}</TableCell>
+                                      <TableCell>{symptom.moodSwings ? `${symptom.moodSwings}/5` : "-"}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No symptoms recorded" />
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Appointments">
+                            {cycleSummaryData.appointments.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Date & Time</TableHead>
+                                    <TableHead>Type</TableHead>
+                                    <TableHead>Title</TableHead>
+                                    <TableHead>Location</TableHead>
+                                    <TableHead>Doctor</TableHead>
+                                    <TableHead>Status</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.appointments.map((appointment) => (
+                                    <TableRow key={appointment.id}>
+                                      <TableCell>{formatDisplayDateTime(appointment.date)}</TableCell>
+                                      <TableCell>{appointment.type}</TableCell>
+                                      <TableCell className="font-medium">{appointment.title}</TableCell>
+                                      <TableCell>{appointment.location || "-"}</TableCell>
+                                      <TableCell>{appointment.doctorName || "-"}</TableCell>
+                                      <TableCell>{appointment.completed ? "Completed" : "Scheduled"}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No appointments recorded" />
+                            )}
+                          </SummarySection>
+
+                          <SummarySection title="Events & Notes">
+                            {cycleSummaryData.events.length ? (
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Date</TableHead>
+                                    <TableHead>Type</TableHead>
+                                    <TableHead>Title</TableHead>
+                                    <TableHead>Phase</TableHead>
+                                    <TableHead>Outcome</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {cycleSummaryData.events.map((event) => (
+                                    <TableRow key={event.id}>
+                                      <TableCell>{formatDisplayDate(event.date)}</TableCell>
+                                      <TableCell>{event.eventType}</TableCell>
+                                      <TableCell className="font-medium">{event.title}</TableCell>
+                                      <TableCell>{event.phase || "-"}</TableCell>
+                                      <TableCell>{event.outcome ? toSentenceCase(event.outcome) : "-"}</TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            ) : (
+                              <EmptySummaryState message="No events recorded" />
+                            )}
+                          </SummarySection>
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </DialogContent>
+                </Dialog>
+
                 {/* Add Milestone Form */}
                 {showMilestoneForm && (
                   <Card className="rounded-2xl p-6 shadow-sm border-primary/20">
@@ -1525,10 +2067,10 @@ export default function Tracking() {
                         <p className="text-sm text-muted-foreground mb-4">
                           Mark this cycle as completed with a result
                         </p>
-                        <div className="flex space-x-2">
+                        <div className="flex flex-wrap gap-2">
                           <Button 
                             size="sm" 
-                            className="bg-green-600 hover:bg-green-700 text-white"
+                            className="bg-green-600 hover:bg-green-700 text-white flex-1 min-w-[120px]"
                             onClick={() => handleFinishCycle('positive')}
                             disabled={finishCycleMutation.isPending}
                             data-testid="button-positive-result"
@@ -1538,6 +2080,7 @@ export default function Tracking() {
                           <Button 
                             size="sm" 
                             variant="outline"
+                            className="flex-1 min-w-[120px]"
                             onClick={() => handleFinishCycle('negative')}
                             disabled={finishCycleMutation.isPending}
                             data-testid="button-negative-result"
@@ -1547,6 +2090,7 @@ export default function Tracking() {
                           <Button 
                             size="sm" 
                             variant="outline"
+                            className="flex-1 min-w-[120px]"
                             onClick={() => handleFinishCycle('ongoing')}
                             disabled={finishCycleMutation.isPending}
                             data-testid="button-ongoing-result"
@@ -1577,21 +2121,58 @@ export default function Tracking() {
 
                       <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl">
                         <h4 className="font-medium text-foreground mb-2" data-testid="generate-summary-title">
-                          Generate Summary Report
+                          End-of-Cycle Summary & Export
                         </h4>
                         <p className="text-sm text-muted-foreground mb-4">
-                          Create a comprehensive report of your cycle for your records or to share with your doctor
+                          Compile medications, labs, symptoms, milestones, and appointments into a doctor-ready summary.
                         </p>
-                        <Button 
-                          size="sm" 
-                          variant="outline" 
-                          className="border-blue-200 text-blue-600 hover:bg-blue-50"
-                          onClick={handleGenerateSummary}
-                          data-testid="button-generate-summary"
-                        >
-                          <FileText size={16} className="mr-2" />
-                          Generate Summary
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            className="bg-blue-600 hover:bg-blue-700 text-white"
+                            onClick={() => handleOpenSummary(activeCycle)}
+                            data-testid="button-view-summary"
+                          >
+                            <FileText size={16} className="mr-2" />
+                            View summary
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleDownloadSummary("pdf", activeCycle)}
+                            disabled={downloadingFormat === "pdf"}
+                            data-testid="button-download-summary-pdf"
+                          >
+                            <Download size={16} className="mr-2" />
+                            {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadSummary("csv", activeCycle)}
+                            disabled={downloadingFormat === "csv"}
+                            data-testid="button-download-summary-csv"
+                          >
+                            {downloadingFormat === "csv" ? "Preparing..." : "Export CSV"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={handleGenerateSummary}
+                            data-testid="button-open-summary-window"
+                          >
+                            Open in browser
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleCopySummaryLink(activeCycle)}
+                            data-testid="button-copy-summary-link"
+                          >
+                            <Copy size={16} className="mr-2" />
+                            Copy link
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   </Card>
@@ -2099,10 +2680,21 @@ export default function Tracking() {
                               size="sm"
                               className="h-6 w-6 p-0"
                               onClick={async () => {
-                                const info = await getMedicationInfo(medication.name);
+                                // Try to find medication info by name first (for backward compatibility)
+                                let info = await getMedicationInfo(medication.name);
+                                if (!info && medication.medicationInfoId) {
+                                  // If not found by name, try by ID
+                                  info = await getMedicationInfoById(medication.medicationInfoId);
+                                }
                                 if (info) {
                                   setSelectedMedicationInfo(info);
                                   setShowMedicationInfo(true);
+                                } else {
+                                  toast({
+                                    title: "Medication info not found",
+                                    description: "Information for this medication is not available. You can add it if needed.",
+                                    variant: "default",
+                                  });
                                 }
                               }}
                               data-testid={`info-history-${medication.id}`}
@@ -2347,11 +2939,51 @@ export default function Tracking() {
                   <div className="space-y-2 max-h-80 overflow-y-auto">
                     <Label className="text-sm font-medium text-foreground">
                       Available Medications ({filteredMedications.length} of {commonMedications.length})
+                      {medicationInfoList.length > 0 && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          (Loaded: {medicationInfoList.length})
+                        </span>
+                      )}
                     </Label>
                     
-                    {commonMedications.length === 0 ? (
+                    {isLoadingMedications ? (
                       <div className="text-center py-8 text-muted-foreground">
                         <p>Loading medications...</p>
+                      </div>
+                    ) : medicationError ? (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <p className="text-red-500">Error loading medications</p>
+                        <p className="text-xs mt-1">Please refresh the page or contact support</p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => {
+                            console.log('[Medications] Manual retry triggered');
+                            refetchMedicationInfo();
+                          }}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    ) : commonMedications.length === 0 ? (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <p>No medications available</p>
+                        <p className="text-xs mt-1">Medications will be loaded from the database</p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={async () => {
+                            console.log('[Medications] Manual refresh triggered');
+                            // Clear cache and refetch
+                            const { clearMedicationCache } = await import('@/lib/medicationUtils');
+                            clearMedicationCache();
+                            await refetchMedicationInfo();
+                          }}
+                        >
+                          Refresh
+                        </Button>
                       </div>
                     ) : filteredMedications.length === 0 ? (
                       <div className="text-center py-8 text-muted-foreground">
@@ -2365,29 +2997,45 @@ export default function Tracking() {
                             key={index}
                             className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted/30 transition-colors"
                           >
-                            <div className="flex-1">
+                            <div 
+                              className="flex-1 cursor-pointer"
+                              onClick={async (e) => {
+                                // Prevent triggering when clicking the + button
+                                if ((e.target as HTMLElement).closest('button')) {
+                                  return;
+                                }
+                                
+                                // Show medication info when clicking on the card (using ID)
+                                try {
+                                  const info = await getMedicationInfoById(medication.id);
+                                  if (info) {
+                                    setSelectedMedicationInfo(info);
+                                    setShowMedicationInfo(true);
+                                  } else {
+                                    toast({
+                                      title: "Medication not found",
+                                      description: "This medication information is not available.",
+                                      variant: "destructive",
+                                    });
+                                  }
+                                } catch (error) {
+                                  console.error("Error loading medication info:", error);
+                                  toast({
+                                    title: "Error",
+                                    description: "Failed to load medication information.",
+                                    variant: "destructive",
+                                  });
+                                }
+                              }}
+                              data-testid={`med-card-${medication.id}`}
+                            >
                               <div className="flex items-center gap-2">
                                 <h4 className="font-medium text-foreground" data-testid={`med-option-${medication.name}`}>
                                   {medication.name}
                                 </h4>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 w-6 p-0"
-                                  onClick={async () => {
-                                    const info = await getMedicationInfo(medication.name);
-                                    if (info) {
-                                      setSelectedMedicationInfo(info);
-                                      setShowMedicationInfo(true);
-                                    }
-                                  }}
-                                  data-testid={`info-${medication.name}`}
-                                  title="View medication information"
-                                >
-                                  <Info size={14} className="text-muted-foreground" />
-                                </Button>
+                                <Info size={14} className="text-muted-foreground" />
                               </div>
-                              <div className="flex items-center space-x-2 text-sm text-muted-foreground">
+                              <div className="flex items-center space-x-2 text-sm text-muted-foreground mt-1">
                                 <Badge variant="outline" className="text-xs">
                                   {medication.category}
                                 </Badge>
@@ -2396,17 +3044,22 @@ export default function Tracking() {
                             </div>
                             <Button
                               size="sm"
-                              className="h-8 w-8 rounded-full p-0"
-                              onClick={() => {
-                                setSelectedMedication(medication.name);
+                              className="h-8 w-8 rounded-full p-0 flex-shrink-0"
+                              onClick={(e) => {
+                                e.stopPropagation(); // Prevent card click
+                                // Close the add medication dialog
                                 setShowAddMedication(false);
-                                // Reset form when selecting new medication
-                                setMedicationDosage("");
-                                setMedicationTime("");
-                                setMedicationFrequency("");
-                                setMedicationReminder(false);
+                                // Directly open the medication form
+                                setTimeout(() => {
+                                  setSelectedMedication(medication.name);
+                                  setMedicationDosage("");
+                                  setMedicationTime("");
+                                  setMedicationFrequency("");
+                                  setMedicationReminder(false);
+                                }, 100);
                               }}
                               data-testid={`add-${medication.name}`}
+                              title="Add medication"
                             >
                               <Plus size={16} />
                             </Button>
@@ -2446,7 +3099,16 @@ export default function Tracking() {
             </Dialog>
 
             {/* Medication Information Dialog */}
-            <Dialog open={showMedicationInfo} onOpenChange={setShowMedicationInfo}>
+            <Dialog 
+              open={showMedicationInfo} 
+              onOpenChange={(open) => {
+                setShowMedicationInfo(open);
+                // When dialog closes, clear the selected medication info
+                if (!open) {
+                  setSelectedMedicationInfo(null);
+                }
+              }}
+            >
               <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                 {selectedMedicationInfo && (
                   <>
@@ -2560,6 +3222,27 @@ export default function Tracking() {
                         </div>
                       )}
 
+                      {/* Video Instructions */}
+                      {selectedMedicationInfo.videoLink && selectedMedicationInfo.videoLink.trim() !== "" && (
+                        <div>
+                          <h4 className="font-medium text-foreground mb-2 flex items-center gap-2">
+                            <Play size={16} className="text-blue-500" />
+                            Video Instructions
+                          </h4>
+                          <Button
+                            variant="outline"
+                            className="w-full"
+                            onClick={() => {
+                              window.open(selectedMedicationInfo.videoLink, '_blank', 'noopener,noreferrer');
+                            }}
+                            data-testid="medication-video-link"
+                          >
+                            <Play size={16} className="mr-2" />
+                            Watch Video Instructions
+                          </Button>
+                        </div>
+                      )}
+
                       {/* Reference */}
                       {selectedMedicationInfo.reference && (
                         <div className="text-xs text-muted-foreground italic">
@@ -2577,6 +3260,216 @@ export default function Tracking() {
                     </div>
                   </>
                 )}
+              </DialogContent>
+            </Dialog>
+
+            {/* Create Medication Info Dialog */}
+            <Dialog open={showCreateMedicationInfo} onOpenChange={setShowCreateMedicationInfo}>
+              <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>Add Medication Information</DialogTitle>
+                  <p className="text-sm text-muted-foreground">
+                    Add information for "{newMedicationInfo.name || "this medication"}" to help other users.
+                  </p>
+                </DialogHeader>
+                
+                <div className="space-y-4 py-4">
+                  <div>
+                    <Label>Medication Name *</Label>
+                    <Input
+                      value={newMedicationInfo.name}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, name: e.target.value }))}
+                      placeholder="e.g., Gonal-F"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Generic Name *</Label>
+                    <Input
+                      value={newMedicationInfo.generic}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, generic: e.target.value }))}
+                      placeholder="e.g., Follitropin alfa"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Class *</Label>
+                    <Input
+                      value={newMedicationInfo.class}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, class: e.target.value }))}
+                      placeholder="e.g., Recombinant FSH"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Purpose *</Label>
+                    <Textarea
+                      value={newMedicationInfo.purpose}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, purpose: e.target.value }))}
+                      placeholder="What is this medication used for?"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Route *</Label>
+                    <Input
+                      value={newMedicationInfo.route}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, route: e.target.value }))}
+                      placeholder="e.g., Subcutaneous injection (pen)"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Timing/Dosing *</Label>
+                    <Textarea
+                      value={newMedicationInfo.timing}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, timing: e.target.value }))}
+                      placeholder="e.g., Daily doses (e.g., 75–300 IU) from stimulation start"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Common Side Effects (one per line)</Label>
+                    <Textarea
+                      value={newMedicationInfo.commonSideEffects.join("\n")}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ 
+                        ...prev, 
+                        commonSideEffects: e.target.value.split("\n").filter(s => s.trim()) 
+                      }))}
+                      placeholder="Bloating&#10;Breast tenderness&#10;Injection site bruising"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Serious Side Effects (one per line)</Label>
+                    <Textarea
+                      value={newMedicationInfo.seriousSideEffects.join("\n")}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ 
+                        ...prev, 
+                        seriousSideEffects: e.target.value.split("\n").filter(s => s.trim()) 
+                      }))}
+                      placeholder="OHSS (abdominal pain, rapid weight gain, breathlessness)&#10;Allergic reaction"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Monitoring Notes</Label>
+                    <Textarea
+                      value={newMedicationInfo.monitoringNotes}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, monitoringNotes: e.target.value }))}
+                      placeholder="What should be monitored while taking this medication?"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Patient Notes</Label>
+                    <Textarea
+                      value={newMedicationInfo.patientNotes}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, patientNotes: e.target.value }))}
+                      placeholder="Helpful tips for patients"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Reference</Label>
+                    <Input
+                      value={newMedicationInfo.reference}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, reference: e.target.value }))}
+                      placeholder="e.g., TGA product info / clinic leaflets"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label>Video Link (optional)</Label>
+                    <Input
+                      value={newMedicationInfo.videoLink}
+                      onChange={(e) => setNewMedicationInfo(prev => ({ ...prev, videoLink: e.target.value }))}
+                      placeholder="https://..."
+                      type="url"
+                    />
+                  </div>
+                  
+                  <div className="flex gap-2 pt-4">
+                    <Button
+                      className="flex-1"
+                      onClick={async () => {
+                        if (!newMedicationInfo.name || !newMedicationInfo.generic || !newMedicationInfo.class || 
+                            !newMedicationInfo.purpose || !newMedicationInfo.route || !newMedicationInfo.timing) {
+                          toast({
+                            title: "Missing required fields",
+                            description: "Please fill in all required fields (marked with *)",
+                            variant: "destructive",
+                          });
+                          return;
+                        }
+                        
+                        try {
+                          const created = await createMedicationInfo(newMedicationInfo);
+                          if (created) {
+                            toast({
+                              title: "Success",
+                              description: `Medication information for "${created.name}" has been added.`,
+                            });
+                            await refetchMedicationInfo();
+                            setShowCreateMedicationInfo(false);
+                            // Show the newly created medication info
+                            const info = await getMedicationInfoById(created.id);
+                            if (info) {
+                              setSelectedMedicationInfo(info);
+                              setShowMedicationInfo(true);
+                            }
+                            // Reset form
+                            setNewMedicationInfo({
+                              name: "",
+                              generic: "",
+                              class: "",
+                              purpose: "",
+                              route: "",
+                              timing: "",
+                              commonSideEffects: [],
+                              seriousSideEffects: [],
+                              monitoringNotes: "",
+                              patientNotes: "",
+                              reference: "",
+                              videoLink: "",
+                            });
+                          }
+                        } catch (error: any) {
+                          toast({
+                            title: "Error",
+                            description: error.message || "Failed to create medication information",
+                            variant: "destructive",
+                          });
+                        }
+                      }}
+                    >
+                      Create
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => {
+                        setShowCreateMedicationInfo(false);
+                        setNewMedicationInfo({
+                          name: "",
+                          generic: "",
+                          class: "",
+                          purpose: "",
+                          route: "",
+                          timing: "",
+                          commonSideEffects: [],
+                          seriousSideEffects: [],
+                          monitoringNotes: "",
+                          patientNotes: "",
+                          reference: "",
+                          videoLink: "",
+                        });
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
               </DialogContent>
             </Dialog>
 
@@ -3432,6 +4325,24 @@ export default function Tracking() {
                   
                   <div className="space-y-4">
                     <div>
+                      <Label className="text-sm font-medium text-foreground">
+                        Event Type
+                      </Label>
+                      <Select value={eventType} onValueChange={setEventType}>
+                        <SelectTrigger className="mt-1" data-testid="select-event-type">
+                          <SelectValue placeholder="Select event type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
+                          <SelectItem value="procedure">Procedure</SelectItem>
+                          <SelectItem value="test_result">Lab or test</SelectItem>
+                          <SelectItem value="medication">Medication reminder</SelectItem>
+                          <SelectItem value="general_note">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div>
                       <Label htmlFor="event-title" className="text-sm font-medium text-foreground">
                         Event Title
                       </Label>
@@ -3543,7 +4454,7 @@ export default function Tracking() {
 
                           try {
                             const eventData = {
-                              eventType: "general_note",
+                              eventType,
                               title: eventTitle,
                               date: eventDate.toISOString().split('T')[0],
                               time: eventTime,
@@ -3553,16 +4464,40 @@ export default function Tracking() {
                             };
 
                             await apiRequest("POST", "/api/events", eventData);
+
+                            if (eventType === "doctor_visit") {
+                              try {
+                                const appointmentDateTime = new Date(eventDate);
+                                const [hours, minutes] = eventTime.split(":");
+                                appointmentDateTime.setHours(Number(hours), Number(minutes), 0, 0);
+                                
+                                await apiRequest("POST", "/api/appointments", {
+                                  cycleId: activeCycle.id,
+                                  type: "doctor_visit",
+                                  title: eventTitle,
+                                  date: appointmentDateTime.toISOString(),
+                                  location: eventLocation || null,
+                                  doctorName: activeCycle.doctor || null,
+                                  notes: eventNotes || null,
+                                });
+                                queryClient.invalidateQueries({ queryKey: ["/api/appointments/upcoming"] });
+                              } catch (appointmentError) {
+                                console.error("Error creating appointment reminder:", appointmentError);
+                              }
+                            }
                             
                             queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle.id, "events"] });
                             
                             toast({
                               title: "Event saved",
-                              description: "Your event has been saved successfully.",
+                              description: eventType === "doctor_visit"
+                                ? "Appointment saved and added to your dashboard reminders."
+                                : "Your event has been saved successfully.",
                             });
 
                             // Reset form
                             setShowAddEvent(false);
+                            setEventType("general_note");
                             setEventTitle("");
                             setEventDate(new Date());
                             setEventTime("");
@@ -3585,6 +4520,7 @@ export default function Tracking() {
                         className="flex-1"
                         onClick={() => {
                           setShowAddEvent(false);
+                          setEventType("general_note");
                           setEventTitle("");
                           setEventDate(new Date());
                           setEventTime("");

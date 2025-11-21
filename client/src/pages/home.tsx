@@ -1,18 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Calendar, Bell, Lightbulb, Stethoscope, Activity, Plus, BookOpen, Clock, ArrowRight } from "lucide-react";
+import { Calendar, Bell, Lightbulb, Stethoscope, Activity, Plus, BookOpen, Clock, ArrowRight, ClipboardList, ExternalLink } from "lucide-react";
 import { Link } from "wouter";
 import type { Cycle, Appointment } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, extractSymptoms, type CyclePhase } from "@/lib/cycleUtils";
-import { useEffect, useState } from "react";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getSuggestedSymptomsFromMilestone } from "@/lib/cycleUtils";
+import { useEffect, useMemo, useState } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
 import HamburgerMenu from "@/components/hamburger-menu";
 import { getRelevantArticles, getFeaturedArticles, formatReadingTime, getCategoryIcon, formatCategory, type EducationArticleData } from "@/lib/educationUtils";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle } from "lucide-react";
-
 export default function Home() {
+
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
@@ -21,30 +21,68 @@ export default function Home() {
     queryKey: ["/api/appointments/upcoming"],
   });
 
-  const { data: milestones = [] } = useQuery<any[]>({
+  const { data: rawMilestones } = useQuery<any[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "/milestones"] : [],
     enabled: !!activeCycle,
   });
+  const milestones = rawMilestones ?? [];
 
   const [nextMilestoneData, setNextMilestoneData] = useState<{title: string, date: string} | null>(null);
   const [todaysInsights, setTodaysInsights] = useState<any>(null);
   const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
   const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
   const [relevantArticles, setRelevantArticles] = useState<EducationArticleData[]>([]);
+  const cycleDay = activeCycle ? calculateCycleDay(activeCycle.startDate) : 0;
+  const estimatedCycleLength = activeCycle ? getEstimatedCycleLength(activeCycle.type) : 0;
+  const cycleTypeLabel = activeCycle ? getCycleTypeLabel(activeCycle.type) : "Fertility Cycle";
+  const cycleTypeLabelShort = activeCycle ? getCycleTypeLabel(activeCycle.type, "short") : "cycle";
+  const cycleProgressPercent = activeCycle ? getCycleProgress() : 0;
+  const remainingDays = estimatedCycleLength ? Math.max(estimatedCycleLength - cycleDay, 0) : 0;
+  const cycleProgressMarkers = useMemo(() => {
+    if (!activeCycle || !cycleMilestones.length) return [];
+    const sorted = [...cycleMilestones].sort((a, b) => a.day - b.day);
+    const seenNames = new Set<string>();
+    const markers: { name: string; day: number }[] = [];
+
+    for (const milestone of sorted) {
+      if (!milestone?.name || seenNames.has(milestone.name)) continue;
+      seenNames.add(milestone.name);
+      markers.push({ name: milestone.name, day: milestone.day });
+      if (markers.length === 4) break;
+    }
+
+    return markers;
+  }, [activeCycle?.id, cycleMilestones]);
+
+  const suggestedSymptoms = useMemo(() => {
+    if (!todaysInsights) return [];
+    return getSuggestedSymptomsFromMilestone(todaysInsights);
+  }, [todaysInsights]);
 
   useEffect(() => {
-    if (!activeCycle) return;
+    if (!activeCycle) {
+      setNextMilestoneData(null);
+      setTodaysInsights(null);
+      setCycleMilestones([]);
+      setCurrentPhase(null);
+      return;
+    }
+
+    let isMounted = true;
     
     const loadNextMilestone = async () => {
       try {
-        const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-        const completedTypes = milestones
+        const completedTypes = (milestones || [])
           .filter((m: any) => m.status === 'completed' || m.completed)
           .map((m: any) => m.type);
         
-        const nextMilestone = await getNextMilestone(activeCycle.type, cycleDay, completedTypes);
+        const nextMilestone = await getNextMilestone(
+          activeCycle.type,
+          Math.max(cycleDay, 1),
+          completedTypes
+        );
         
-        if (nextMilestone) {
+        if (nextMilestone && isMounted) {
           const milestoneDate = calculateMilestoneDate(activeCycle.startDate, nextMilestone.day);
           setNextMilestoneData({
             title: nextMilestone.name,
@@ -54,8 +92,7 @@ export default function Home() {
               year: 'numeric' 
             })
           });
-        } else {
-          // Fallback to expected collection date
+        } else if (isMounted) {
           const collectionDate = new Date(activeCycle.startDate);
           collectionDate.setDate(collectionDate.getDate() + 14);
           setNextMilestoneData({
@@ -69,64 +106,68 @@ export default function Home() {
         }
       } catch (error) {
         console.error('Error loading next milestone:', error);
-        // Fallback
-        const collectionDate = new Date(activeCycle.startDate);
-        collectionDate.setDate(collectionDate.getDate() + 14);
-        setNextMilestoneData({
-          title: "Expected Collection",
-          date: collectionDate.toLocaleDateString('en-AU', { 
-            month: 'short', 
-            day: 'numeric', 
-            year: 'numeric' 
-          })
-        });
+        if (isMounted) {
+          const collectionDate = new Date(activeCycle.startDate);
+          collectionDate.setDate(collectionDate.getDate() + 14);
+          setNextMilestoneData({
+            title: "Expected Collection",
+            date: collectionDate.toLocaleDateString('en-AU', { 
+              month: 'short', 
+              day: 'numeric', 
+              year: 'numeric' 
+            })
+          });
+        }
       }
     };
     
-    loadNextMilestone();
-    
-    // Load today's insights based on current milestone
-    const loadTodaysInsights = async () => {
+    const loadTemplateInsights = async () => {
       try {
-        const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
         const allMilestones = await getMilestonesForCycle(activeCycle.type);
+        if (!isMounted) return;
         setCycleMilestones(allMilestones);
         
-        // Find the current or most recent milestone
-        let currentMilestone = null;
-        for (let i = allMilestones.length - 1; i >= 0; i--) {
-          if (allMilestones[i].day <= cycleDay) {
-            currentMilestone = allMilestones[i];
-            break;
-          }
+        const currentMilestone = await getMilestoneForDay(
+          activeCycle.type,
+          Math.max(cycleDay, 1),
+          allMilestones
+        );
+
+        if (isMounted) {
+          setTodaysInsights(currentMilestone);
         }
-        
-        // If no milestone found (very early in cycle), use the first milestone
-        if (!currentMilestone && allMilestones.length > 0) {
-          currentMilestone = allMilestones[0];
-        }
-        
-        setTodaysInsights(currentMilestone);
       } catch (error) {
         console.error('Error loading today\'s insights:', error);
+        if (isMounted) {
+          setTodaysInsights(null);
+          setCycleMilestones([]);
+        }
       }
     };
     
-    loadTodaysInsights();
-    
-    // Load current phase
     const loadCurrentPhase = async () => {
       try {
-        const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-        const phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
-        setCurrentPhase(phase);
+        const phase = await detectCurrentPhase(
+          activeCycle.type,
+          Math.max(cycleDay, 1),
+          milestones
+        );
+        if (isMounted) {
+          setCurrentPhase(phase);
+        }
       } catch (error) {
         console.error('Error detecting current phase:', error);
       }
     };
     
+    loadNextMilestone();
+    loadTemplateInsights();
     loadCurrentPhase();
-  }, [activeCycle?.id, milestones?.length]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeCycle?.id, activeCycle?.type, cycleDay, rawMilestones]);
 
   // Load relevant educational articles based on phase and cycle type
   useEffect(() => {
@@ -154,18 +195,17 @@ export default function Home() {
     queryKey: ["/api/auth/user"],
   });
 
-  const getCycleDay = () => {
-    if (!activeCycle) return 12; // Default for demo
-    const startDate = new Date(activeCycle.startDate);
-    const today = new Date();
-    return Math.floor((today.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  };
+  function getCycleDay() {
+    if (!activeCycle) return 0;
+    return calculateCycleDay(activeCycle.startDate);
+  }
 
-  const getCycleProgress = () => {
+  function getCycleProgress() {
     if (!activeCycle || !cycleMilestones.length || !milestones.length) {
       // Fallback to day-based calculation if no milestone data
       const day = getCycleDay();
-      return Math.min((day / 14) * 100, 100);
+      const estimate = activeCycle ? getEstimatedCycleLength(activeCycle.type) : 28;
+      return Math.min((day / estimate) * 100, 100);
     }
     
     // Calculate progress based on completed milestones
@@ -175,7 +215,7 @@ export default function Home() {
     ).length;
     
     return Math.min((completedMilestones / totalMilestones) * 100, 100);
-  };
+  }
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -221,6 +261,50 @@ export default function Home() {
     };
   };
 
+  const getAppointmentCountdown = (date: string | Date) => {
+    const now = new Date();
+    const target = new Date(date);
+    const diffMs = target.getTime() - now.getTime();
+    const diffMinutes = Math.round(diffMs / (1000 * 60));
+    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffMinutes < -60) {
+      return { label: "Completed", urgency: "muted" as const };
+    }
+    if (diffMinutes <= 0) {
+      return { label: "Happening now", urgency: "critical" as const };
+    }
+    if (diffHours < 1) {
+      return { label: `In ${diffMinutes} mins`, urgency: "critical" as const };
+    }
+    if (diffHours < 24) {
+      return { label: `In ${diffHours} hrs`, urgency: "high" as const };
+    }
+    if (diffDays === 1) {
+      return { label: "Tomorrow", urgency: "medium" as const };
+    }
+    if (diffDays < 7) {
+      return { label: `In ${diffDays} days`, urgency: "low" as const };
+    }
+    return { label: `In ${Math.round(diffDays / 7)} weeks`, urgency: "low" as const };
+  };
+
+  const getUrgencyStyles = (urgency: "critical" | "high" | "medium" | "low" | "muted") => {
+    switch (urgency) {
+      case "critical":
+        return "bg-red-100 text-red-700 border-red-200";
+      case "high":
+        return "bg-amber-100 text-amber-700 border-amber-200";
+      case "medium":
+        return "bg-yellow-50 text-yellow-700 border-yellow-100";
+      case "low":
+        return "bg-emerald-50 text-emerald-700 border-emerald-100";
+      default:
+        return "bg-muted text-muted-foreground border-border";
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background pb-20">
       {/* Header with Greeting Box */}
@@ -248,24 +332,53 @@ export default function Home() {
                 <div className="flex items-center space-x-3">
                   <Calendar className="text-muted-foreground" size={20} />
                   <h3 className="font-semibold text-card-foreground" data-testid="cycle-title">
-                    IVF Stimulation Cycle
+                    {cycleTypeLabel}
                   </h3>
                 </div>
                 <span className="text-xs bg-muted text-muted-foreground px-3 py-1 rounded-full font-medium" data-testid="cycle-status">
                   Active
                 </span>
               </div>
-              <p className="text-sm text-muted-foreground mb-4" data-testid="cycle-day-info">
-                Day {getCycleDay()} • {Math.round(getCycleProgress())}% Complete
+              <p className="text-sm text-muted-foreground mb-2" data-testid="cycle-day-info">
+                Day {cycleDay} of {cycleTypeLabelShort} • {Math.round(cycleProgressPercent)}% complete
               </p>
+              {estimatedCycleLength > 0 && (
+                <div className="flex items-center justify-between text-xs text-muted-foreground mb-4">
+                  <span>
+                    {estimatedCycleLength} day plan
+                  </span>
+                  <span>
+                    {remainingDays > 0 ? `${remainingDays} days remaining` : "Waiting for summary"}
+                  </span>
+                </div>
+              )}
               
               <div className="w-full bg-muted rounded-full h-2 mb-4">
                 <div 
                   className="bg-primary h-2 rounded-full transition-all duration-300" 
-                  style={{ width: `${getCycleProgress()}%` }}
+                  style={{ width: `${cycleProgressPercent}%` }}
                   data-testid="cycle-progress-bar"
                 ></div>
               </div>
+
+              {cycleProgressMarkers.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5" data-testid="cycle-progress-markers">
+                  {cycleProgressMarkers.map((marker) => (
+                    <div key={`${marker.name}-${marker.day}`} className="flex flex-col items-center text-center px-1">
+                      <div
+                        className={`w-2.5 h-2.5 rounded-full mb-1 ${cycleDay >= marker.day ? "bg-primary" : "bg-muted-foreground/40"}`}
+                        aria-hidden="true"
+                      />
+                      <p className="text-[10px] font-medium text-muted-foreground leading-tight line-clamp-2">
+                        {marker.name}
+                      </p>
+                      <span className="text-[10px] text-muted-foreground/70">
+                        Day {marker.day}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               
               {/* Current Phase Indicator */}
               {currentPhase && (
@@ -310,7 +423,7 @@ export default function Home() {
               <p className="text-sm text-muted-foreground mb-4">
                 You don't have an active treatment cycle at the moment.
               </p>
-              <Link href="/tracking">
+              <Link href="/tracking?tab=cycle">
                 <Button className="w-full" data-testid="button-start-cycle">
                   <Plus size={16} className="mr-2" />
                   Start New Cycle
@@ -323,15 +436,24 @@ export default function Home() {
         {/* Today's Insights */}
         {activeCycle && (
           <Card className="rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center space-x-3 mb-4">
-              <Lightbulb className="text-muted-foreground" size={20} />
-              <h3 className="font-semibold text-card-foreground" data-testid="insights-title">
-                Today's Insights
-              </h3>
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <div className="flex items-center space-x-3">
+                <Lightbulb className="text-muted-foreground" size={20} />
+                <h3 className="font-semibold text-card-foreground" data-testid="insights-title">
+                  Today's Insights
+                </h3>
+              </div>
               {todaysInsights && (
-                <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
-                  {todaysInsights.name}
-                </span>
+                <div className="flex flex-wrap gap-2">
+                  <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
+                    {todaysInsights.name}
+                  </span>
+                  {todaysInsights.dayLabel && (
+                    <Badge variant="outline" className="text-xs px-2 py-0.5">
+                      {todaysInsights.dayLabel}
+                    </Badge>
+                  )}
+                </div>
               )}
             </div>
             
@@ -347,6 +469,19 @@ export default function Home() {
                     {todaysInsights.medicalDetails}
                   </p>
                 </div>
+
+                {/* Monitoring Procedures */}
+                {todaysInsights.monitoringProcedures && (
+                  <div className="mb-4">
+                    <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
+                      <ClipboardList size={14} className="text-sky-500" />
+                      <span>Monitoring & Procedures</span>
+                    </h4>
+                    <p className="text-sm text-muted-foreground" data-testid="insights-monitoring">
+                      {todaysInsights.monitoringProcedures}
+                    </p>
+                  </div>
+                )}
                 
                 {/* Patient Insights */}
                 <div className="mb-4">
@@ -390,49 +525,58 @@ export default function Home() {
         {/* Suggested Symptoms Section */}
         {activeCycle && todaysInsights && (
           <Card className="rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center space-x-3 mb-4">
-              <Stethoscope className="text-muted-foreground" size={20} />
-              <h3 className="font-semibold text-card-foreground" data-testid="suggested-symptoms-title">
-                Suggested Symptoms
-              </h3>
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <div className="flex items-center space-x-3">
+                <Stethoscope className="text-muted-foreground" size={20} />
+                <h3 className="font-semibold text-card-foreground" data-testid="suggested-symptoms-title">
+                  Suggested Symptoms
+                </h3>
+              </div>
               <Badge variant="secondary" className="text-xs">
-                Day {getCycleDay()}
+                Day {cycleDay}
+              </Badge>
+              <Badge variant="outline" className="text-xs">
+                {todaysInsights.name}
               </Badge>
             </div>
             
-            {(() => {
-              const symptoms = extractSymptoms(todaysInsights.patientInsights || '');
-              return symptoms.length > 0 ? (
-                <div className="space-y-3">
-                  <p className="text-sm text-muted-foreground mb-3" data-testid="suggested-symptoms-description">
-                    Common symptoms you may experience during this stage of your cycle:
-                  </p>
-                  <div className="grid grid-cols-1 gap-2">
-                    {symptoms.map((symptom, index) => (
-                      <div 
-                        key={index} 
-                        className="flex items-start space-x-2 p-3 bg-muted/50 rounded-lg border border-border"
-                        data-testid={`suggested-symptom-${index}`}
-                      >
-                        <AlertCircle className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
-                        <span className="text-sm text-card-foreground">{symptom}</span>
+            {suggestedSymptoms.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground mb-3" data-testid="suggested-symptoms-description">
+                  Based on current medical guidance for this stage, you may notice:
+                </p>
+                <div className="grid grid-cols-1 gap-2">
+                  {suggestedSymptoms.map((symptom, index) => (
+                    <div 
+                      key={index} 
+                      className="flex items-start space-x-2 p-3 bg-muted/50 rounded-lg border border-border"
+                      data-testid={`suggested-symptom-${index}`}
+                    >
+                      <AlertCircle className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <p className="text-sm font-medium text-card-foreground">
+                          {symptom}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Logged from {todaysInsights.name.toLowerCase()} stage templates
+                        </p>
                       </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-border">
-                    <p className="text-xs text-muted-foreground italic" data-testid="suggested-symptoms-note">
-                      💡 Remember: These are common symptoms, but everyone's experience is different. Track your symptoms in the Tracking section.
-                    </p>
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              ) : (
-                <div className="text-center py-4">
-                  <p className="text-sm text-muted-foreground" data-testid="no-suggested-symptoms">
-                    No specific symptoms expected for this stage. Continue monitoring how you feel.
+                <div className="mt-4 pt-3 border-t border-border">
+                  <p className="text-xs text-muted-foreground italic" data-testid="suggested-symptoms-note">
+                    💡 These symptom expectations come from your cycle stage template. Track anything you experience in the Tracking tab so your care team can review changes.
                   </p>
                 </div>
-              );
-            })()}
+              </div>
+            ) : (
+              <div className="text-center py-4">
+                <p className="text-sm text-muted-foreground" data-testid="no-suggested-symptoms">
+                  No specific symptoms are highlighted for this phase. Keep logging how you feel so we can personalize future guidance.
+                </p>
+              </div>
+            )}
           </Card>
         )}
 
@@ -497,47 +641,90 @@ export default function Home() {
 
         {/* Next Appointments */}
         <Card className="rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center space-x-3 mb-4">
-            <Bell className="text-muted-foreground" size={20} />
-            <h3 className="font-semibold text-card-foreground" data-testid="appointments-title">
-              Next Appointments
-            </h3>
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center space-x-3">
+              <Bell className="text-muted-foreground" size={20} />
+              <div>
+                <h3 className="font-semibold text-card-foreground" data-testid="appointments-title">
+                  Next Appointments
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  We'll surface the most urgent visits for your care team.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link href="/doctors">
+                <Button variant="outline" size="sm" className="text-xs">
+                  <Plus size={12} className="mr-1" />
+                  New
+                </Button>
+              </Link>
+              <Link href="/tracking?tab=events">
+                <Button variant="ghost" size="sm" className="text-xs">
+                  View all
+                </Button>
+              </Link>
+            </div>
           </div>
           
           {upcomingAppointments.length > 0 ? (
             <div className="space-y-3">
-              {upcomingAppointments.slice(0, 2).map((appointment, index) => (
-                <div key={appointment.id} className="flex justify-between items-center py-2 border-b border-border last:border-0">
-                  <div>
-                    <p className="font-medium text-card-foreground" data-testid={`appointment-title-${index}`}>
-                      {appointment.title}
-                    </p>
-                    <p className="text-sm text-muted-foreground" data-testid={`appointment-location-${index}`}>
-                      {appointment.location}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium text-card-foreground" data-testid={`appointment-date-${index}`}>
-                      {new Date(appointment.date).toLocaleDateString('en-AU', { 
-                        month: 'short', 
-                        day: 'numeric' 
-                      })}
-                    </p>
-                    <p className="text-xs text-muted-foreground" data-testid={`appointment-time-${index}`}>
-                      {new Date(appointment.date).toLocaleTimeString('en-AU', { 
-                        hour: '2-digit', 
-                        minute: '2-digit' 
-                      })}
-                    </p>
-                  </div>
-                </div>
-              ))}
+              {upcomingAppointments.slice(0, 3).map((appointment, index) => {
+                const countdown = getAppointmentCountdown(appointment.date);
+                return (
+                  <Link
+                    key={appointment.id}
+                    href={`/tracking?tab=events&appointmentId=${appointment.id}`}
+                    className="block"
+                  >
+                    <div className="flex items-center justify-between px-3 py-3 rounded-xl border border-border hover:bg-muted/40 transition-colors">
+                      <div className="flex-1">
+                        <p className="font-medium text-card-foreground" data-testid={`appointment-title-${index}`}>
+                          {appointment.title}
+                        </p>
+                        <p className="text-sm text-muted-foreground" data-testid={`appointment-location-${index}`}>
+                          {appointment.location || "Clinic"}
+                        </p>
+                        <span
+                          className={`mt-2 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-full border ${getUrgencyStyles(countdown.urgency)}`}
+                          data-testid={`appointment-countdown-${index}`}
+                        >
+                          <Clock className="h-3 w-3" />
+                          {countdown.label}
+                        </span>
+                      </div>
+                      <div className="text-right ml-4">
+                        <p className="text-sm font-medium text-card-foreground" data-testid={`appointment-date-${index}`}>
+                          {new Date(appointment.date).toLocaleDateString('en-AU', { 
+                            month: 'short', 
+                            day: 'numeric' 
+                          })}
+                        </p>
+                        <p className="text-xs text-muted-foreground" data-testid={`appointment-time-${index}`}>
+                          {new Date(appointment.date).toLocaleTimeString('en-AU', { 
+                            hour: '2-digit', 
+                            minute: '2-digit' 
+                          })}
+                        </p>
+                        <ExternalLink className="h-4 w-4 text-muted-foreground inline-block mt-2" />
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           ) : (
-            <div className="text-center py-4">
-              <p className="text-sm text-muted-foreground" data-testid="no-appointments">
-                No upcoming appointments scheduled
+            <div className="text-center py-6">
+              <p className="text-sm text-muted-foreground mb-3" data-testid="no-appointments">
+                No upcoming appointments scheduled.
               </p>
+              <Link href="/doctors">
+                <Button size="sm" variant="outline">
+                  <Plus size={14} className="mr-2" />
+                  Schedule appointment
+                </Button>
+              </Link>
             </div>
           )}
         </Card>

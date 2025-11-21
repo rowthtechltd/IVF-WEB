@@ -3,6 +3,7 @@ import {
   cycles,
   medications,
   medicationLogs,
+  medicationInfo,
   symptoms,
   testResults,
   appointments,
@@ -21,6 +22,8 @@ import {
   type InsertMedication,
   type MedicationLog,
   type InsertMedicationLog,
+  type MedicationInfo,
+  type InsertMedicationInfo,
   type Symptom,
   type InsertSymptom,
   type TestResult,
@@ -41,9 +44,32 @@ import {
   type InsertChatMessage,
   type Event,
   type InsertEvent,
+  type CycleStageTemplate,
 } from "@shared/schema";
-import { db } from "./db";
+import { cycleStageTemplates } from "@shared/schema";
+import { db, ensureDbInitialized } from "./db";
 import { eq, desc, asc, and, avg, count, sql, like, or, inArray } from "drizzle-orm";
+import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
+import { MEDICATION_INFO_SEED } from "./medicationInfoData";
+
+export interface CycleTemplateMilestone {
+  name: string;
+  day: number;
+  dayEnd?: number | null;
+  dayLabel: string;
+  medicalDetails: string;
+  monitoringProcedures: string;
+  patientInsights: string;
+  tips: string[];
+}
+
+export interface CycleTemplateDefinition {
+  key: string;
+  name: string;
+  description: string;
+  duration: number;
+  milestones: CycleTemplateMilestone[];
+}
 
 export interface IStorage {
   // User operations - mandatory for Replit Auth
@@ -61,6 +87,8 @@ export interface IStorage {
   createCycle(cycle: InsertCycle): Promise<Cycle>;
   updateCycle(id: string, data: Partial<Cycle>): Promise<Cycle>;
   endCycle(id: string, result: string, notes?: string): Promise<Cycle>;
+  ensureCycleStageTemplatesSeeded(): Promise<void>;
+  getCycleTemplateMap(): Promise<Record<string, CycleTemplateDefinition>>;
 
   // Medication operations
   getCycleMedications(cycleId: string): Promise<Medication[]>;
@@ -71,6 +99,13 @@ export interface IStorage {
   // Medication logging
   logMedication(log: InsertMedicationLog): Promise<MedicationLog>;
   getMedicationLogs(medicationId: string, date?: string): Promise<MedicationLog[]>;
+
+  // Medication information (reference data)
+  getAllMedicationInfo(): Promise<MedicationInfo[]>;
+  getMedicationInfoById(id: string): Promise<MedicationInfo | undefined>;
+  getMedicationInfoByName(name: string): Promise<MedicationInfo | undefined>;
+  createMedicationInfo(info: InsertMedicationInfo): Promise<MedicationInfo>;
+  ensureMedicationInfoSeeded(): Promise<void>;
 
   // Symptom operations
   getCycleSymptoms(cycleId: string): Promise<Symptom[]>;
@@ -162,6 +197,124 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  private cycleTemplateCache: Record<string, CycleTemplateDefinition> | null = null;
+  private cycleTemplatesSeeded = false;
+
+  async ensureCycleStageTemplatesSeeded(forceRefresh = false): Promise<void> {
+    if (this.cycleTemplatesSeeded && !forceRefresh) {
+      return;
+    }
+
+    await ensureDbInitialized();
+
+    const [existing] =
+      (await db
+        .select({ count: count() })
+        .from(cycleStageTemplates)
+        .limit(1)) || [];
+
+    const existingCount = existing ? Number(existing.count) : 0;
+    const expectedCount = CYCLE_STAGE_TEMPLATE_SEED.length;
+
+    const sentinelStages = [
+      { stage: "Menstrual Cycle Start (Day 1)", cycleType: "ivf_fresh" },
+      { stage: "Pregnancy Blood Test (BETA)", cycleType: "ivf_fresh" },
+      { stage: "Frozen Embryo Transfer", cycleType: "ivf_frozen" },
+    ];
+
+    let needsRefresh = forceRefresh || existingCount !== expectedCount;
+
+    if (!needsRefresh) {
+      for (const sentinel of sentinelStages) {
+        const [match] =
+          (await db
+            .select({ count: count() })
+            .from(cycleStageTemplates)
+            .where(
+              and(
+                eq(cycleStageTemplates.cycleType, sentinel.cycleType),
+                eq(cycleStageTemplates.stage, sentinel.stage),
+              ),
+            )
+            .limit(1)) || [];
+
+        if (!match || Number(match.count) === 0) {
+          needsRefresh = true;
+          break;
+        }
+      }
+    }
+
+    if (needsRefresh) {
+      await db.delete(cycleStageTemplates);
+      await db.insert(cycleStageTemplates).values(CYCLE_STAGE_TEMPLATE_SEED);
+      this.cycleTemplateCache = null;
+    }
+
+    this.cycleTemplatesSeeded = true;
+  }
+
+  async getCycleTemplateMap(): Promise<Record<string, CycleTemplateDefinition>> {
+    await this.ensureCycleStageTemplatesSeeded();
+
+    if (this.cycleTemplateCache) {
+      return this.cycleTemplateCache;
+    }
+
+    const templates: CycleStageTemplate[] = await db
+      .select()
+      .from(cycleStageTemplates)
+      .orderBy(
+        asc(cycleStageTemplates.cycleType),
+        asc(cycleStageTemplates.dayStart),
+        asc(cycleStageTemplates.stage),
+      );
+
+    const grouped: Record<string, CycleTemplateDefinition> = {};
+
+    for (const template of templates) {
+      const key = template.cycleType;
+      const baseMeta = CYCLE_TEMPLATE_META[key];
+
+      if (!grouped[key]) {
+        grouped[key] = {
+          key,
+          name: baseMeta ? baseMeta.name : this.toTitleCase(key.replace(/_/g, " ")),
+          description: baseMeta ? baseMeta.description : "Treatment cycle template",
+          duration: baseMeta ? baseMeta.duration : template.dayEnd ?? template.dayStart ?? 1,
+          milestones: [],
+        };
+      }
+
+      const milestone: CycleTemplateMilestone = {
+        name: template.stage,
+        day: template.dayStart,
+        dayEnd: template.dayEnd,
+        dayLabel: template.dayLabel,
+        medicalDetails: template.medicalDetails || "",
+        monitoringProcedures: template.monitoringProcedures || "",
+        patientInsights: template.patientInsights || "",
+        tips: this.buildTipsFromTemplate(template),
+      };
+
+      grouped[key].milestones.push(milestone);
+
+      const candidateDuration = template.dayEnd ?? template.dayStart ?? grouped[key].duration;
+      grouped[key].duration = Math.max(grouped[key].duration, candidateDuration);
+    }
+
+    Object.values(grouped).forEach((template) => {
+      template.milestones.sort((a, b) => a.day - b.day);
+    });
+
+    if (grouped.ivf_frozen && !grouped.fet) {
+      grouped.fet = grouped.ivf_frozen;
+    }
+
+    this.cycleTemplateCache = grouped;
+    return grouped;
+  }
+
   // User operations - mandatory for Replit Auth
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
@@ -259,6 +412,17 @@ export class DatabaseStorage implements IStorage {
 
   async createCycle(cycle: InsertCycle & { userId: string }): Promise<Cycle> {
     const [newCycle] = await db.insert(cycles).values(cycle).returning();
+
+    try {
+      await this.ensureCycleStageTemplatesSeeded();
+      await this.createTemplateMilestonesForCycle(newCycle);
+    } catch (error) {
+      console.error(
+        `[Storage] Failed to auto-create milestones for cycle ${newCycle.id}:`,
+        error,
+      );
+    }
+
     return newCycle;
   }
 
@@ -268,6 +432,38 @@ export class DatabaseStorage implements IStorage {
       .set({ ...data, updatedAt: new Date() })
       .where(eq(cycles.id, id))
       .returning();
+    return cycle;
+  }
+
+  async getOrCreateShareToken(cycleId: string): Promise<string> {
+    const cycle = await this.getCycleById(cycleId);
+    if (!cycle) {
+      throw new Error("Cycle not found");
+    }
+
+    // If share token exists, return it
+    if (cycle.shareToken) {
+      return cycle.shareToken;
+    }
+
+    // Generate a new share token
+    const { randomUUID } = await import("crypto");
+    const shareToken = randomUUID();
+    
+    await db
+      .update(cycles)
+      .set({ shareToken, updatedAt: new Date() })
+      .where(eq(cycles.id, cycleId));
+
+    return shareToken;
+  }
+
+  async getCycleByShareToken(shareToken: string): Promise<Cycle | undefined> {
+    const [cycle] = await db
+      .select()
+      .from(cycles)
+      .where(eq(cycles.shareToken, shareToken))
+      .limit(1);
     return cycle;
   }
 
@@ -380,6 +576,100 @@ export class DatabaseStorage implements IStorage {
       .from(medicationLogs)
       .where(inArray(medicationLogs.medicationId, medicationIds))
       .orderBy(asc(medicationLogs.date), desc(medicationLogs.createdAt));
+  }
+
+  // Medication information operations
+  async getAllMedicationInfo(): Promise<MedicationInfo[]> {
+    return await db
+      .select()
+      .from(medicationInfo)
+      .orderBy(asc(medicationInfo.name));
+  }
+
+  async getMedicationInfoById(id: string): Promise<MedicationInfo | undefined> {
+    const [info] = await db
+      .select()
+      .from(medicationInfo)
+      .where(eq(medicationInfo.id, id))
+      .limit(1);
+    return info;
+  }
+
+  async getMedicationInfoByName(name: string): Promise<MedicationInfo | undefined> {
+    // Case-insensitive search - get all and filter in memory for simplicity
+    // This is fine since there are only 12 medications
+    const allMedications = await db
+      .select()
+      .from(medicationInfo);
+    
+    const found = allMedications.find(
+      (med: MedicationInfo) => med.name.toLowerCase() === name.toLowerCase()
+    );
+    
+    return found;
+  }
+
+  async createMedicationInfo(info: InsertMedicationInfo): Promise<MedicationInfo> {
+    const [newInfo] = await db
+      .insert(medicationInfo)
+      .values(info)
+      .returning();
+    return newInfo;
+  }
+
+  async ensureMedicationInfoSeeded(): Promise<void> {
+    // Ensure database is initialized before using it
+    const database = await ensureDbInitialized();
+    
+    const [existing] = await database
+      .select({ count: count() })
+      .from(medicationInfo)
+      .limit(1);
+
+    const existingCount = existing ? Number(existing.count) : 0;
+    if (existingCount > 0) {
+      console.log(`[Storage] Medication info already seeded (${existingCount} records)`);
+      return;
+    }
+
+    console.log("[Storage] Seeding medication info...");
+    console.log(`[Storage] Attempting to seed ${MEDICATION_INFO_SEED.length} medication records`);
+    try {
+      // Insert medications one by one to handle any errors gracefully
+      let inserted = 0;
+      let skipped = 0;
+      for (const med of MEDICATION_INFO_SEED) {
+        try {
+          // Check if exists first
+          const [existing] = await database
+            .select()
+            .from(medicationInfo)
+            .where(eq(medicationInfo.id, med.id))
+            .limit(1);
+          
+          if (existing) {
+            skipped++;
+            continue;
+          }
+          
+          await database.insert(medicationInfo).values(med);
+          inserted++;
+        } catch (err: any) {
+          if (err?.code === '23505') {
+            // Duplicate, skip
+            skipped++;
+            console.log(`[Storage] Medication ${med.name} already exists, skipping`);
+          } else {
+            console.error(`[Storage] Error inserting ${med.name}:`, err);
+          }
+        }
+      }
+      console.log(`[Storage] Seeding complete: ${inserted} inserted, ${skipped} skipped, ${MEDICATION_INFO_SEED.length} total`);
+    } catch (error: any) {
+      console.error("[Storage] Error seeding medication info:", error);
+      console.error("[Storage] Error details:", JSON.stringify(error, null, 2));
+      // Don't throw - allow server to continue even if seeding fails
+    }
   }
 
   // Symptom operations
@@ -522,7 +812,7 @@ export class DatabaseStorage implements IStorage {
       .from(cycles)
       .where(eq(cycles.userId, userId));
     
-    const cycleIds = userCycles.map(c => c.id);
+    const cycleIds = userCycles.map((cycle: { id: string }) => cycle.id);
     
     // Get appointments from appointments table (only if user has cycles)
     let regularAppointments: Appointment[] = [];
@@ -557,14 +847,17 @@ export class DatabaseStorage implements IStorage {
 
     console.log(`[getUserUpcomingAppointments] Found ${doctorVisitEvents.length} doctor_visit events for user ${userId}`);
     if (doctorVisitEvents.length > 0) {
-      console.log(`[getUserUpcomingAppointments] Event dates:`, doctorVisitEvents.map(e => ({ id: e.id, date: e.date, title: e.title })));
+      console.log(
+        `[getUserUpcomingAppointments] Event dates:`,
+        doctorVisitEvents.map((event: Event) => ({ id: event.id, date: event.date, title: event.title })),
+      );
     }
 
     // Convert events to Appointment-like objects
-    const eventAppointments: Appointment[] = doctorVisitEvents.map((event) => {
+    const eventAppointments: Appointment[] = doctorVisitEvents.map((event: Event) => {
       // Handle date conversion - event.date is a Date object or string
       let appointmentDate: Date;
-      if (event.date instanceof Date) {
+      if (event.date && typeof event.date === 'object' && 'getTime' in event.date) {
         appointmentDate = new Date(event.date);
       } else {
         const dateStr = typeof event.date === 'string' ? event.date : String(event.date);
@@ -849,10 +1142,10 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(forumPosts.createdAt))
       .limit(limit);
 
-    return posts.map(p => ({
-      ...p.post,
-      user: p.user!,
-      commentCount: p.commentCount,
+    return posts.map((row: { post: ForumPost; user: User | null; commentCount: number }) => ({
+      ...row.post,
+      user: row.user!,
+      commentCount: row.commentCount,
     }));
   }
 
@@ -904,9 +1197,9 @@ export class DatabaseStorage implements IStorage {
       .where(eq(forumComments.postId, postId))
       .orderBy(forumComments.createdAt);
 
-    return comments.map(c => ({
-      ...c.comment,
-      user: c.user!,
+    return comments.map((commentRow: { comment: ForumComment; user: User | null }) => ({
+      ...commentRow.comment,
+      user: commentRow.user!,
     }));
   }
 
@@ -1131,7 +1424,7 @@ export class DatabaseStorage implements IStorage {
     ]);
 
     // Get medication logs properly (after we have medications)
-    const medicationIds = allMedications.map(m => m.id);
+    const medicationIds = allMedications.map((medication: Medication) => medication.id);
     const finalMedicationLogs = medicationIds.length > 0
       ? await db
           .select()
@@ -1154,6 +1447,141 @@ export class DatabaseStorage implements IStorage {
       chatMessages: userChatMessages,
       doctorReviews: userDoctorReviews,
     };
+  }
+
+  private toTitleCase(value: string): string {
+    return value
+      .split(" ")
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(" ");
+  }
+
+  private buildTipsFromTemplate(template: CycleStageTemplate): string[] {
+    const sources = [template.monitoringProcedures, template.patientInsights]
+      .map((value) => (value || "").trim())
+      .filter(Boolean);
+
+    if (!sources.length) {
+      return [];
+    }
+
+    return sources
+      .flatMap((source) =>
+        source
+          .split(/[\.\n]+/)
+          .map((tip) => tip.trim())
+          .filter((tip) => tip.length > 0),
+      )
+      .slice(0, 6);
+  }
+
+  private calculateMilestoneDateString(startDate: string | Date, day: number): string {
+    const base = new Date(startDate);
+    if (Number.isNaN(base.getTime())) {
+      if (typeof startDate === "string") {
+        return startDate;
+      }
+      return new Date().toISOString().split("T")[0];
+    }
+    const offset = Math.max(day, 1) - 1;
+    base.setDate(base.getDate() + offset);
+    return base.toISOString().split("T")[0];
+  }
+
+  private mapStageToMilestoneType(stage: string): string {
+    const normalized = stage.toLowerCase();
+
+    if (normalized.includes("stimulation")) return "stimulation-start";
+    if (normalized.includes("monitoring") || normalized.includes("scan")) return "monitoring";
+    if (normalized.includes("trigger")) return "trigger-shot";
+    if (normalized.includes("collection")) return "egg-collection";
+    if (
+      normalized.includes("pregnancy") &&
+      (normalized.includes("blood") || normalized.includes("beta"))
+    ) {
+      return "beta-test";
+    }
+    if (normalized.includes("frozen") && normalized.includes("transfer")) return "frozen-transfer";
+    if (normalized.includes("transfer")) return "embryo-transfer";
+    if (normalized.includes("lining")) return "lining-prep";
+    if (normalized.includes("follicle")) return "monitoring";
+    if (normalized.includes("fertilisation") || normalized.includes("fertilization")) return "fertilisation";
+    if (normalized.includes("luteal")) return "luteal-phase";
+    if (normalized.includes("menstrual") || normalized.includes("period")) return "cycle-start";
+    if (normalized.includes("iui")) return "iui-procedure";
+
+    return normalized
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  private buildMilestoneNotes(template: CycleStageTemplate): string {
+    const parts: string[] = [];
+
+    if (template.medicalDetails) {
+      parts.push(`Medical details: ${template.medicalDetails}`);
+    }
+    if (template.monitoringProcedures) {
+      parts.push(`Monitoring: ${template.monitoringProcedures}`);
+    }
+    if (template.patientInsights) {
+      parts.push(`Patient insights: ${template.patientInsights}`);
+    }
+
+    return parts.join("\n\n");
+  }
+
+  private async createTemplateMilestonesForCycle(cycle: Cycle): Promise<void> {
+    const cycleStartDate = cycle.startDate ? new Date(cycle.startDate) : null;
+    if (!cycleStartDate || Number.isNaN(cycleStartDate.getTime())) {
+      return;
+    }
+
+    const [existing] =
+      (await db
+        .select({ count: count() })
+        .from(milestones)
+        .where(eq(milestones.cycleId, cycle.id))
+        .limit(1)) || [];
+    const existingCount = existing ? Number(existing.count) : 0;
+    if (existingCount > 0) {
+      return;
+    }
+
+    const normalizedType = cycle.type?.toLowerCase().replace(/-/g, "_");
+    if (!normalizedType) {
+      return;
+    }
+
+    const templateKey = normalizedType === "fet" ? "ivf_frozen" : normalizedType;
+
+    const templateStages: CycleStageTemplate[] = await db
+      .select()
+      .from(cycleStageTemplates)
+      .where(eq(cycleStageTemplates.cycleType, templateKey))
+      .orderBy(
+        asc(cycleStageTemplates.dayStart),
+        asc(cycleStageTemplates.stage),
+      );
+
+    if (!templateStages.length) {
+      return;
+    }
+
+    const values: InsertMilestone[] = templateStages.map((template: CycleStageTemplate) => {
+      const notes = this.buildMilestoneNotes(template);
+      return {
+        cycleId: cycle.id,
+        type: this.mapStageToMilestoneType(template.stage),
+        title: template.stage,
+        date: this.calculateMilestoneDateString(cycleStartDate, template.dayStart),
+        status: "pending",
+        notes: notes || undefined,
+      };
+    });
+
+    await db.insert(milestones).values(values);
   }
 
   async deleteUserData(userId: string): Promise<void> {

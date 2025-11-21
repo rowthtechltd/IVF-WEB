@@ -1,9 +1,12 @@
 // Utility functions for working with fertility cycle data
 
-interface Milestone {
+export interface Milestone {
   name: string;
   day: number;
+  dayEnd?: number | null;
+  dayLabel?: string;
   medicalDetails: string;
+  monitoringProcedures?: string;
   patientInsights: string;
   tips: string[];
 }
@@ -20,6 +23,25 @@ interface CycleData {
 }
 
 let cycleData: CycleData | null = null;
+
+// Cycle type metadata for display and progress calculations
+const cycleTypeMeta: Record<string, { long: string; short: string; duration: number }> = {
+  ivf_fresh: { long: "IVF Stimulation Cycle", short: "IVF stim cycle", duration: 28 },
+  "ivf-fresh": { long: "IVF Stimulation Cycle", short: "IVF stim cycle", duration: 28 },
+  ivf_frozen: { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
+  "ivf-frozen": { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
+  fet: { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
+  iui: { long: "IUI Cycle", short: "IUI cycle", duration: 14 },
+  monitoring: { long: "Monitoring Cycle", short: "Monitoring cycle", duration: 14 },
+  natural: { long: "Natural Cycle", short: "Natural cycle", duration: 28 },
+  egg_freezing: { long: "Egg Freezing Cycle", short: "Egg freezing", duration: 21 },
+  "egg-freezing": { long: "Egg Freezing Cycle", short: "Egg freezing", duration: 21 },
+};
+
+const MS_IN_DAY = 1000 * 60 * 60 * 24;
+
+const normalizeCycleType = (cycleType?: string) =>
+  cycleType?.toLowerCase().replace(/-/g, '_') ?? "";
 
 // Load cycle data from API endpoint
 async function loadCycleData(): Promise<CycleData> {
@@ -43,7 +65,7 @@ export async function getMilestonesForCycle(cycleType: string): Promise<Mileston
   const data = await loadCycleData();
   
   // Normalize cycle type (handle different formats)
-  const normalizedType = cycleType.toLowerCase().replace(/-/g, '_');
+  const normalizedType = normalizeCycleType(cycleType);
   
   if (data[normalizedType]) {
     return data[normalizedType].milestones;
@@ -56,7 +78,7 @@ export async function getMilestonesForCycle(cycleType: string): Promise<Mileston
 // Get cycle information
 export async function getCycleInfo(cycleType: string): Promise<CycleType | null> {
   const data = await loadCycleData();
-  const normalizedType = cycleType.toLowerCase().replace(/-/g, '_');
+  const normalizedType = normalizeCycleType(cycleType);
   
   return data[normalizedType] || null;
 }
@@ -73,12 +95,68 @@ export async function getNextMilestone(cycleType: string, currentDay: number, co
   return nextMilestone || null;
 }
 
+export async function getMilestoneForDay(
+  cycleType: string,
+  currentDay: number,
+  providedMilestones?: Milestone[]
+): Promise<Milestone | null> {
+  if (!cycleType) return null;
+  const milestones = providedMilestones ?? (await getMilestonesForCycle(cycleType));
+  if (!milestones.length) return null;
+
+  let current: Milestone | null = null;
+  for (const milestone of milestones) {
+    const startDay = milestone.day ?? 1;
+    const endDay = milestone.dayEnd ?? milestone.day ?? startDay;
+    if (currentDay >= startDay && currentDay <= endDay) {
+      current = milestone;
+      break;
+    }
+    if (currentDay >= startDay) {
+      current = milestone;
+    }
+  }
+
+  return current ?? milestones[0];
+}
+
 // Calculate expected date for a milestone
 export function calculateMilestoneDate(startDate: string, milestoneDay: number): Date {
   const cycleStart = new Date(startDate);
   const milestoneDate = new Date(cycleStart);
   milestoneDate.setDate(milestoneDate.getDate() + milestoneDay - 1);
   return milestoneDate;
+}
+
+export function calculateCycleDay(startDate?: string | Date, referenceDate: Date = new Date()): number {
+  if (!startDate) return 0;
+  const start = new Date(startDate);
+  if (Number.isNaN(start.getTime())) return 0;
+
+  const startUTC = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const refUTC = Date.UTC(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  const diffDays = Math.floor((refUTC - startUTC) / MS_IN_DAY);
+
+  return Math.max(diffDays + 1, 0);
+}
+
+export function getCycleTypeLabel(cycleType?: string, variant: "long" | "short" = "long"): string {
+  if (!cycleType) return variant === "long" ? "Fertility Cycle" : "cycle";
+  const normalized = normalizeCycleType(cycleType);
+  const meta = cycleTypeMeta[normalized] ?? cycleTypeMeta[cycleType];
+  if (!meta) {
+    const formatted = cycleType
+      .replace(/[-_]/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+    return variant === "long" ? formatted : formatted.split(" ")[0]?.toLowerCase() || "cycle";
+  }
+  return variant === "long" ? meta.long : meta.short;
+}
+
+export function getEstimatedCycleLength(cycleType?: string): number {
+  if (!cycleType) return 28;
+  const normalized = normalizeCycleType(cycleType);
+  return cycleTypeMeta[normalized]?.duration ?? 28;
 }
 
 // Map internal milestone types to readable names for existing UI
@@ -127,7 +205,7 @@ export async function detectCurrentPhase(
   currentDay: number,
   userMilestones: UserMilestone[] = []
 ): Promise<CyclePhase> {
-  const normalizedType = cycleType.toLowerCase().replace(/-/g, '_');
+  const normalizedType = normalizeCycleType(cycleType);
   
   // Helper to check if a milestone is completed or in progress
   // Checks both type (slug) and title for flexibility
@@ -630,4 +708,16 @@ export function extractSymptoms(patientInsights: string): string[] {
   
   // Remove duplicates and return
   return [...new Set(symptoms)].slice(0, 6); // Limit to 6 symptoms
+}
+
+export function getSuggestedSymptomsFromMilestone(milestone: Milestone | null | undefined): string[] {
+  if (!milestone) return [];
+  const sources = [
+    milestone.patientInsights,
+    milestone.medicalDetails,
+    milestone.monitoringProcedures
+  ].filter(Boolean) as string[];
+
+  const allSymptoms = sources.flatMap((text) => extractSymptoms(text));
+  return [...new Set(allSymptoms)].slice(0, 6);
 }

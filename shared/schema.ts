@@ -54,6 +54,7 @@ export const cycles = pgTable("cycles", {
   clinic: varchar("clinic"),
   doctor: varchar("doctor"),
   notes: text("notes"),
+  shareToken: varchar("share_token"), // Token for public sharing
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -82,6 +83,25 @@ export const medicationLogs = pgTable("medication_logs", {
   takenAt: timestamp("taken_at"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Medication information (reference data)
+export const medicationInfo = pgTable("medication_info", {
+  id: varchar("id").primaryKey(),
+  name: varchar("name").notNull().unique(),
+  generic: varchar("generic").notNull(),
+  class: varchar("class").notNull(),
+  purpose: text("purpose").notNull(),
+  route: text("route").notNull(),
+  timing: text("timing").notNull(),
+  commonSideEffects: jsonb("common_side_effects").$type<string[]>().notNull().default([]),
+  seriousSideEffects: jsonb("serious_side_effects").$type<string[]>().notNull().default([]),
+  monitoringNotes: text("monitoring_notes"),
+  patientNotes: text("patient_notes"),
+  reference: text("reference"),
+  videoLink: text("video_link"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 // Symptoms tracking
@@ -125,6 +145,21 @@ export const milestones = pgTable("milestones", {
   notes: text("notes"),
   status: varchar("status").notNull().default("pending"), // pending, in-progress, completed, cancelled
   completed: boolean("completed").default(false), // Keep for backward compatibility
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Cycle stage templates
+export const cycleStageTemplates = pgTable("cycle_stage_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  cycleType: varchar("cycle_type").notNull(),
+  stage: varchar("stage").notNull(),
+  dayLabel: varchar("day_label").notNull(),
+  dayStart: integer("day_start").notNull(),
+  dayEnd: integer("day_end"),
+  medicalDetails: text("medical_details"),
+  monitoringProcedures: text("monitoring_procedures"),
+  patientInsights: text("patient_insights"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -416,6 +451,11 @@ export const insertMedicationLogSchema = createInsertSchema(medicationLogs).omit
   createdAt: true,
 });
 
+export const insertMedicationInfoSchema = createInsertSchema(medicationInfo).omit({
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertSymptomSchema = createInsertSchema(symptoms).omit({
   id: true,
   createdAt: true,
@@ -427,6 +467,12 @@ export const insertTestResultSchema = createInsertSchema(testResults).omit({
 });
 
 export const insertMilestoneSchema = createInsertSchema(milestones).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertCycleStageTemplateSchema = createInsertSchema(cycleStageTemplates).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -493,6 +539,8 @@ export type InsertMedication = z.infer<typeof insertMedicationSchema>;
 export type Medication = typeof medications.$inferSelect;
 export type InsertMedicationLog = z.infer<typeof insertMedicationLogSchema>;
 export type MedicationLog = typeof medicationLogs.$inferSelect;
+export type InsertMedicationInfo = z.infer<typeof insertMedicationInfoSchema>;
+export type MedicationInfo = typeof medicationInfo.$inferSelect;
 export type InsertSymptom = z.infer<typeof insertSymptomSchema>;
 export type Symptom = typeof symptoms.$inferSelect;
 export type InsertTestResult = z.infer<typeof insertTestResultSchema>;
@@ -501,6 +549,8 @@ export type InsertMilestone = z.infer<typeof insertMilestoneSchema>;
 export type Milestone = typeof milestones.$inferSelect;
 export type InsertAppointment = z.infer<typeof insertAppointmentSchema>;
 export type Appointment = typeof appointments.$inferSelect;
+export type InsertCycleStageTemplate = z.infer<typeof insertCycleStageTemplateSchema>;
+export type CycleStageTemplate = typeof cycleStageTemplates.$inferSelect;
 export type InsertDoctor = z.infer<typeof insertDoctorSchema>;
 export type Doctor = typeof doctors.$inferSelect;
 export type InsertDoctorReview = z.infer<typeof insertDoctorReviewSchema>;

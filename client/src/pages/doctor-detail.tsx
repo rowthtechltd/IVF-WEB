@@ -168,6 +168,24 @@ export default function DoctorDetail() {
         cycleId: activeCycle?.id || null,
       };
       await apiRequest("POST", "/api/events", eventData);
+
+      if (activeCycle?.id) {
+        const appointmentDate = new Date(data.date);
+        if (data.time) {
+          const [hours, minutes] = data.time.split(":");
+          appointmentDate.setHours(Number(hours), Number(minutes), 0, 0);
+        }
+
+        await apiRequest("POST", "/api/appointments", {
+          cycleId: activeCycle.id,
+          type: "doctor_visit",
+          title: `Appointment with ${doctor?.name}`,
+          date: appointmentDate.toISOString(),
+          location: doctor?.location || doctor?.address || null,
+          doctorName: doctor?.name || null,
+          notes: data.notes || null,
+        });
+      }
     },
     onSuccess: () => {
       toast({

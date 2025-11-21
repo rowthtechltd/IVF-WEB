@@ -23,6 +23,7 @@ import Help from "@/pages/help";
 import FAQs from "@/pages/faqs";
 import EducationPage, { ArticleViewPage } from "@/pages/education";
 import EventsPage from "@/pages/events";
+import ShareSummary from "@/pages/share-summary";
 import Layout from "@/components/layout";
 
 function Router() {
@@ -39,6 +40,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/reset-password" component={ResetPassword} />
+      <Route path="/share/:token" component={ShareSummary} />
       {!isAuthenticated ? (
         <>
           <Route path="/login" component={Login} />
