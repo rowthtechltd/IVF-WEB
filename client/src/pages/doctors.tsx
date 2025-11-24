@@ -9,9 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Search, Filter, Star, MapPin, Phone, Mail, ChevronDown, User, ArrowUpDown, Plus, Stethoscope } from "lucide-react";
+import { Search, Filter, Star, MapPin, Phone, Mail, ChevronDown, User, ArrowUpDown, Plus, Stethoscope, Navigation, List, Map as MapIcon, AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useToast } from "@/hooks/use-toast";
 import type { Doctor } from "@shared/schema";
+import { calculateDistance, formatDistance, getDirectionsUrl, getCurrentLocation, calculateCenter, geocodeAddress, type Coordinates } from "@/lib/mapsUtils";
 
 const containerStyle = {
   width: '100%',
@@ -26,12 +28,18 @@ const center = {
 export default function Doctors() {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"rating" | "name" | "reviews" | "distance">("rating");
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "map">("list");
+  const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
+  const [locationSearch, setLocationSearch] = useState("");
+  const [mapCenter, setMapCenter] = useState<Coordinates>(center);
+  const [mapZoom, setMapZoom] = useState(12);
   const [activeFilters, setActiveFilters] = useState({
     bulkBilling: false,
     telehealth: false,
@@ -74,9 +82,11 @@ export default function Doctors() {
 
 
 
-  const { isLoaded } = useJsApiLoader({
+  const googleMapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
+    googleMapsApiKey: googleMapsApiKey,
+    libraries: ['maps', 'places'], // Include both maps and places libraries
   });
 
   const onLoad = useCallback(function callback(map: google.maps.Map) {
@@ -184,24 +194,105 @@ export default function Doctors() {
     { value: "Obstetrician", label: "Obstetrician" },
   ];
 
-  const formatDistance = (location: string) => {
-    const distances = {
-      "Sydney CBD": "2.1 km away",
-      "Bondi Junction": "4.3 km away", 
-      "Parramatta": "8.5 km away",
-      "North Sydney": "3.2 km away",
-    };
-    return distances[location as keyof typeof distances] || "";
-  };
-
-  const getDoctorCoordinates = (doctor: Doctor) => {
-    const coordinates = {
+  // Helper function to get default coordinates for a location
+  const getDefaultCoordinates = (location: string): Coordinates => {
+    const coordinates: Record<string, Coordinates> = {
       "Sydney CBD": { lat: -33.8688, lng: 151.2093 },
       "Bondi Junction": { lat: -33.8916, lng: 151.2473 },
       "Parramatta": { lat: -33.8175, lng: 151.0021 },
       "North Sydney": { lat: -33.8403, lng: 151.2065 },
     };
-    return coordinates[doctor.location as keyof typeof coordinates] || center;
+    return coordinates[location] || center;
+  };
+
+  // Get user's current location
+  useEffect(() => {
+    if (sortBy === "distance" || activeFilters.distance !== "all") {
+      getCurrentLocation()
+        .then((location) => {
+          setUserLocation(location);
+        })
+        .catch((error) => {
+          console.log("Could not get user location:", error);
+        });
+    }
+  }, [sortBy, activeFilters.distance]);
+
+  // Calculate distances and filter doctors
+  const doctorsWithDistance = useMemo(() => {
+    if (!doctors.length) return [];
+
+    let processed = doctors.map((doctor) => {
+      let distance: number | null = null;
+      let coordinates: Coordinates | null = null;
+
+      // Get coordinates from database or fallback to geocoding
+      if (doctor.latitude && doctor.longitude) {
+        coordinates = {
+          lat: Number(doctor.latitude),
+          lng: Number(doctor.longitude),
+        };
+      } else {
+        // Fallback to default coordinates based on location name
+        coordinates = getDefaultCoordinates(doctor.location);
+      }
+
+      // Calculate distance if user location is available
+      if (userLocation && coordinates) {
+        distance = calculateDistance(userLocation, coordinates);
+      }
+
+      return {
+        ...doctor,
+        distance,
+        coordinates,
+      };
+    });
+
+    // Filter by radius if distance filter is set
+    if (activeFilters.distance !== "all" && userLocation) {
+      const radiusKm = parseInt(activeFilters.distance.replace("km", "")) || 25;
+      processed = processed.filter((d) => d.distance !== null && d.distance <= radiusKm);
+    }
+
+    // Sort by distance if requested
+    if (sortBy === "distance" && userLocation) {
+      processed.sort((a, b) => {
+        if (a.distance === null && b.distance === null) return 0;
+        if (a.distance === null) return 1;
+        if (b.distance === null) return -1;
+        return a.distance - b.distance;
+      });
+    }
+
+    return processed;
+  }, [doctors, userLocation, activeFilters.distance, sortBy]);
+
+  // Update map center when doctors change
+  useEffect(() => {
+    if (doctorsWithDistance.length > 0 && viewMode === "map") {
+      const coords = doctorsWithDistance
+        .map((d) => d.coordinates)
+        .filter((c): c is Coordinates => c !== null);
+      if (coords.length > 0) {
+        const newCenter = calculateCenter(coords);
+        setMapCenter(newCenter);
+        setMapZoom(coords.length === 1 ? 14 : 12);
+      }
+    }
+  }, [doctorsWithDistance, viewMode]);
+
+  const getDoctorCoordinates = (doctor: Doctor & { coordinates?: Coordinates | null }): Coordinates => {
+    if (doctor.coordinates) {
+      return doctor.coordinates;
+    }
+    if (doctor.latitude && doctor.longitude) {
+      return {
+        lat: Number(doctor.latitude),
+        lng: Number(doctor.longitude),
+      };
+    }
+    return getDefaultCoordinates(doctor.location);
   };
 
   return (
@@ -221,7 +312,7 @@ export default function Doctors() {
       </div>
       
       {/* Search Bar */}
-      <div className="px-6 mb-4">
+      <div className="px-6 mb-4 space-y-3">
         <div className="relative">
           <Input
             type="text"
@@ -233,11 +324,62 @@ export default function Doctors() {
           />
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" size={20} />
         </div>
+        {googleMapsApiKey && (
+          <div className="relative">
+            <Input
+              type="text"
+              placeholder="Search by location..."
+              value={locationSearch}
+              onChange={(e) => setLocationSearch(e.target.value)}
+              className="w-full bg-gray-50 border-2 border-gray-200 rounded-xl pl-11 pr-20 py-3 text-black focus:bg-white focus:border-black"
+              data-testid="input-location-search"
+            />
+            <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" size={20} />
+            <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    const location = await getCurrentLocation();
+                    setUserLocation(location);
+                    setMapCenter(location);
+                    setMapZoom(12);
+                    setLocationSearch("");
+                  } catch (error) {
+                    console.error("Error getting current location:", error);
+                  }
+                }}
+                className="h-7 px-2 text-xs"
+                title="Use current location"
+              >
+                <Navigation size={14} />
+              </Button>
+              {locationSearch && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    const coords = await geocodeAddress(locationSearch, googleMapsApiKey);
+                    if (coords) {
+                      setUserLocation(coords);
+                      setMapCenter(coords);
+                      setMapZoom(12);
+                    }
+                  }}
+                  className="h-7 px-2 text-xs"
+                >
+                  Search
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
       
       {/* Quick Filters */}
       <div className="px-6 mb-4">
-        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-6 px-6">
           {specialtyFilters.map((filter) => (
             <Button
               key={filter.value}
@@ -258,76 +400,102 @@ export default function Doctors() {
       
       {/* Filter and Sort Bar */}
       <div className="px-6 mb-4">
-        <div className="flex items-center justify-between">
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setShowFilters(!showFilters)}
-              className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 px-3 py-2 rounded-lg text-sm"
-              data-testid="button-filter"
-            >
-              <Filter size={16} className="mr-2" />
-              Filter
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 px-3 py-2 rounded-lg text-sm"
-                  data-testid="button-sort"
-                >
-                  <ArrowUpDown size={16} className="mr-2" />
-                  Sort
-                  {sortBy !== "rating" && (
-                    <span className="ml-1 text-xs">({sortBy === "name" ? "A-Z" : sortBy === "reviews" ? "Reviews" : "Distance"})</span>
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="bg-white border-2 border-gray-300 min-w-[200px]">
-                <DropdownMenuItem 
-                  onClick={() => {
-                    console.log(`[Doctors Page] Sort changed to "rating"`);
-                    setSortBy("rating");
-                  }}
-                  className={sortBy === "rating" ? "bg-gray-100" : ""}
-                  data-testid="sort-option-rating"
-                >
-                  Highest Rating
-                </DropdownMenuItem>
-                <DropdownMenuItem 
-                  onClick={() => {
-                    console.log(`[Doctors Page] Sort changed to "name"`);
-                    setSortBy("name");
-                  }}
-                  className={sortBy === "name" ? "bg-gray-100" : ""}
-                  data-testid="sort-option-name"
-                >
-                  Name (A-Z)
-                </DropdownMenuItem>
-                <DropdownMenuItem 
-                  onClick={() => {
-                    console.log(`[Doctors Page] Sort changed to "reviews"`);
-                    setSortBy("reviews");
-                  }}
-                  className={sortBy === "reviews" ? "bg-gray-100" : ""}
-                  data-testid="sort-option-reviews"
-                >
-                  Most Reviews
-                </DropdownMenuItem>
-                <DropdownMenuItem 
-                  onClick={() => {
-                    console.log(`[Doctors Page] Sort changed to "distance"`);
-                    setSortBy("distance");
-                  }}
-                  className={sortBy === "distance" ? "bg-gray-100" : ""}
-                  data-testid="sort-option-distance"
-                >
-                  Distance
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <span className="text-sm text-gray-600 font-medium">{doctors.length} results</span>
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-2 -mx-6 px-6">
+          <Button
+            variant="outline"
+            onClick={() => setShowFilters(!showFilters)}
+            className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 px-3 py-2 rounded-lg text-sm flex-shrink-0"
+            data-testid="button-filter"
+          >
+            <Filter size={16} className="sm:mr-1.5" />
+            <span className="hidden sm:inline">Filter</span>
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (!googleMapsApiKey && viewMode === "list") {
+                toast({
+                  title: "Google Maps API Key Required",
+                  description: "Please configure VITE_GOOGLE_MAPS_API_KEY in your environment variables to use map view.",
+                  variant: "destructive",
+                });
+                return;
+              }
+              setViewMode(viewMode === "list" ? "map" : "list");
+            }}
+            className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 px-3 py-2 rounded-lg text-sm flex-shrink-0"
+            data-testid="button-view-toggle"
+          >
+            {viewMode === "list" ? (
+              <>
+                <MapIcon size={16} className="sm:mr-1.5" />
+                <span className="hidden sm:inline">Map View</span>
+              </>
+            ) : (
+              <>
+                <List size={16} className="sm:mr-1.5" />
+                <span className="hidden sm:inline">List View</span>
+              </>
+            )}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 px-3 py-2 rounded-lg text-sm flex-shrink-0"
+                data-testid="button-sort"
+              >
+                <ArrowUpDown size={16} className="sm:mr-1.5" />
+                <span className="hidden sm:inline">Sort</span>
+                {sortBy !== "rating" && (
+                  <span className="ml-1 text-xs hidden sm:inline">({sortBy === "name" ? "A-Z" : sortBy === "reviews" ? "Reviews" : "Distance"})</span>
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="bg-white border-2 border-gray-300 min-w-[200px]">
+              <DropdownMenuItem 
+                onClick={() => {
+                  console.log(`[Doctors Page] Sort changed to "rating"`);
+                  setSortBy("rating");
+                }}
+                className={sortBy === "rating" ? "bg-gray-100" : ""}
+                data-testid="sort-option-rating"
+              >
+                Highest Rating
+              </DropdownMenuItem>
+              <DropdownMenuItem 
+                onClick={() => {
+                  console.log(`[Doctors Page] Sort changed to "name"`);
+                  setSortBy("name");
+                }}
+                className={sortBy === "name" ? "bg-gray-100" : ""}
+                data-testid="sort-option-name"
+              >
+                Name (A-Z)
+              </DropdownMenuItem>
+              <DropdownMenuItem 
+                onClick={() => {
+                  console.log(`[Doctors Page] Sort changed to "reviews"`);
+                  setSortBy("reviews");
+                }}
+                className={sortBy === "reviews" ? "bg-gray-100" : ""}
+                data-testid="sort-option-reviews"
+              >
+                Most Reviews
+              </DropdownMenuItem>
+              <DropdownMenuItem 
+                onClick={() => {
+                  console.log(`[Doctors Page] Sort changed to "distance"`);
+                  setSortBy("distance");
+                }}
+                className={sortBy === "distance" ? "bg-gray-100" : ""}
+                data-testid="sort-option-distance"
+              >
+                Distance
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="text-sm text-gray-600 font-medium whitespace-nowrap flex-shrink-0 ml-auto">{doctorsWithDistance.length} results</span>
         </div>
       </div>
 
@@ -416,9 +584,10 @@ export default function Doctors() {
                 <Select 
                   value={activeFilters.distance} 
                   onValueChange={(value) => setActiveFilters(prev => ({ ...prev, distance: value }))}
+                  disabled={!googleMapsApiKey}
                 >
-                  <SelectTrigger className="bg-white border-2 border-gray-300 text-black" data-testid="select-distance">
-                    <SelectValue placeholder="Any distance" />
+                  <SelectTrigger className="bg-white border-2 border-gray-300 text-black disabled:opacity-50" data-testid="select-distance">
+                    <SelectValue placeholder={googleMapsApiKey ? "Any distance" : "API key required"} />
                   </SelectTrigger>
                   <SelectContent className="bg-white border border-gray-200">
                     <SelectItem value="all">Any distance</SelectItem>
@@ -427,6 +596,9 @@ export default function Doctors() {
                     <SelectItem value="25km">Within 25km</SelectItem>
                   </SelectContent>
                 </Select>
+                {!googleMapsApiKey && (
+                  <p className="text-xs text-gray-500">Google Maps API key required for distance filtering</p>
+                )}
               </div>
             </div>
           </Card>
@@ -455,34 +627,48 @@ export default function Doctors() {
         </Card>
       </div>
 
-      {/* Google Map - Only show if there are doctors */}
-      {doctors.length > 0 && (
+      {/* Google Map - Show based on view mode */}
+      {viewMode === "map" && doctorsWithDistance.length > 0 && (
         <div className="px-6 mb-4">
           <Card className="rounded-xl overflow-hidden border-2 border-gray-200">
-            {isLoaded ? (
+            {!googleMapsApiKey ? (
+              <div className="h-[400px] bg-gray-100 flex flex-col items-center justify-center p-6">
+                <MapPin className="text-gray-400 mb-3" size={40} />
+                <p className="text-sm font-medium text-gray-700 mb-2">Google Maps API Key Required</p>
+                <p className="text-xs text-gray-500 text-center max-w-md">
+                  To view the map, please configure VITE_GOOGLE_MAPS_API_KEY in your environment variables.
+                  The list view is still available below.
+                </p>
+              </div>
+            ) : loadError ? (
+              <div className="h-[400px] bg-gray-100 flex flex-col items-center justify-center p-6">
+                <AlertCircle className="text-red-400 mb-3" size={40} />
+                <p className="text-sm font-medium text-gray-700 mb-2">Map Loading Error</p>
+                <p className="text-xs text-gray-500 text-center max-w-md">
+                  {loadError.message || "Failed to load Google Maps. Please check your API key configuration."}
+                </p>
+              </div>
+            ) : isLoaded ? (
               <GoogleMap
-                mapContainerStyle={containerStyle}
-                center={center}
-                zoom={12}
+                mapContainerStyle={{ ...containerStyle, height: '400px' }}
+                center={mapCenter}
+                zoom={mapZoom}
                 onLoad={onLoad}
                 onUnmount={onUnmount}
                 options={{
-                  disableDefaultUI: true,
+                  disableDefaultUI: false,
                   zoomControl: true,
-                  styles: [
-                    {
-                      featureType: "all",
-                      elementType: "all",
-                      stylers: [{ saturation: -100 }]
-                    }
-                  ]
+                  mapTypeControl: false,
+                  streetViewControl: false,
+                  fullscreenControl: true,
                 }}
               >
-                {doctors.map((doctor) => (
+                {doctorsWithDistance.map((doctor) => (
                   <Marker
                     key={doctor.id}
                     position={getDoctorCoordinates(doctor)}
                     onClick={() => setSelectedDoctor(doctor)}
+                    title={doctor.name}
                   />
                 ))}
                 
@@ -492,16 +678,36 @@ export default function Doctors() {
                     onCloseClick={() => setSelectedDoctor(null)}
                   >
                     <div className="p-2 max-w-xs">
-                      <h3 className="font-semibold text-black text-sm">{selectedDoctor.name}</h3>
-                      <p className="text-xs text-gray-600">{selectedDoctor.specialty}</p>
-                      <p className="text-xs text-gray-600">{selectedDoctor.location}</p>
+                      <h3 className="font-semibold text-black text-sm mb-1">{selectedDoctor.name}</h3>
+                      <p className="text-xs text-gray-600 mb-1">{selectedDoctor.specialty}</p>
+                      <p className="text-xs text-gray-600 mb-2">{selectedDoctor.location}</p>
+                      {selectedDoctor.distance !== null && selectedDoctor.distance !== undefined && (
+                        <p className="text-xs font-medium text-primary mb-2">
+                          {formatDistance(selectedDoctor.distance)}
+                        </p>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const url = getDirectionsUrl(getDoctorCoordinates(selectedDoctor), userLocation || undefined);
+                          window.open(url, '_blank', 'noopener,noreferrer');
+                        }}
+                        className="w-full text-xs"
+                      >
+                        <Navigation size={12} className="mr-1" />
+                        Get Directions
+                      </Button>
                     </div>
                   </InfoWindow>
                 )}
               </GoogleMap>
             ) : (
-              <div className="h-[250px] bg-gray-100 flex items-center justify-center">
-                <p className="text-sm text-gray-500">Loading map...</p>
+              <div className="h-[400px] bg-gray-100 flex items-center justify-center">
+                <div className="text-center">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-3"></div>
+                  <p className="text-sm text-gray-500">Loading map...</p>
+                </div>
               </div>
             )}
           </Card>
@@ -509,23 +715,24 @@ export default function Doctors() {
       )}
       
       {/* Doctor List */}
-      <div className="px-6 space-y-3">
-        {isLoading ? (
-          <div className="flex justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-black"></div>
-          </div>
-        ) : doctors.length === 0 ? (
-          <Card className="rounded-xl p-8 bg-white border-2 border-gray-200 text-center">
-            <Stethoscope className="text-gray-400 mx-auto mb-3" size={40} />
-            <p className="text-gray-600 font-medium mb-1" data-testid="no-doctors-message">
-              No doctors found
-            </p>
-            <p className="text-sm text-gray-500">
-              Try adjusting your search or filters
-            </p>
-          </Card>
-        ) : (
-          doctors.map((doctor) => (
+      {viewMode === "list" && (
+        <div className="px-6 space-y-3">
+          {isLoading ? (
+            <div className="flex justify-center py-12">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-black"></div>
+            </div>
+          ) : doctorsWithDistance.length === 0 ? (
+            <Card className="rounded-xl p-8 bg-white border-2 border-gray-200 text-center">
+              <Stethoscope className="text-gray-400 mx-auto mb-3" size={40} />
+              <p className="text-gray-600 font-medium mb-1" data-testid="no-doctors-message">
+                No doctors found
+              </p>
+              <p className="text-sm text-gray-500">
+                Try adjusting your search or filters
+              </p>
+            </Card>
+          ) : (
+            doctorsWithDistance.map((doctor) => (
             <Card key={doctor.id} className="rounded-xl p-5 bg-white border-2 border-gray-200 hover:border-gray-300 transition-colors" data-testid={`doctor-card-${doctor.id}`}>
               <div className="space-y-4">
                 {/* Doctor Header */}
@@ -575,11 +782,11 @@ export default function Doctors() {
                     <span className="text-sm break-words" data-testid={`doctor-location-${doctor.id}`}>
                       {doctor.location}
                     </span>
-                    {formatDistance(doctor.location) && (
+                    {doctor.distance !== null && doctor.distance !== undefined && (
                       <>
                         <span className="text-gray-400">•</span>
-                        <span className="text-xs text-gray-500" data-testid={`doctor-distance-${doctor.id}`}>
-                          {formatDistance(doctor.location)}
+                        <span className="text-xs text-gray-500 font-medium" data-testid={`doctor-distance-${doctor.id}`}>
+                          {formatDistance(doctor.distance)}
                         </span>
                       </>
                     )}
@@ -618,10 +825,10 @@ export default function Doctors() {
                 </div>
                 
                 {/* Action Buttons */}
-                <div className="flex gap-2 pt-1">
+                <div className="flex gap-2 pt-2">
                   <Button 
                     variant="outline"
-                    className="flex-1 bg-white border-2 border-gray-300 text-black hover:bg-gray-50 py-2.5 rounded-lg font-medium text-sm"
+                    className="flex-1 bg-white border-2 border-gray-300 text-black hover:bg-gray-50 py-2.5 rounded-lg font-medium text-sm min-w-0"
                     data-testid={`button-profile-${doctor.id}`}
                     onClick={() => navigate(`/doctors/${doctor.id}`)}
                   >
@@ -634,16 +841,31 @@ export default function Doctors() {
                       className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 rounded-lg flex-shrink-0 w-11 h-10"
                       data-testid={`button-call-${doctor.id}`}
                       onClick={() => window.location.href = `tel:${doctor.phone}`}
+                      title="Call"
                     >
                       <Phone size={16} />
                     </Button>
                   )}
+                  <Button 
+                    variant="outline"
+                    size="icon"
+                    className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 rounded-lg flex-shrink-0 w-11 h-10"
+                    data-testid={`button-directions-${doctor.id}`}
+                    onClick={() => {
+                      const url = getDirectionsUrl(getDoctorCoordinates(doctor), userLocation || undefined);
+                      window.open(url, '_blank', 'noopener,noreferrer');
+                    }}
+                    title="Get Directions"
+                  >
+                    <Navigation size={16} />
+                  </Button>
                 </div>
               </div>
             </Card>
-          ))
-        )}
-      </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

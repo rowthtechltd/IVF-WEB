@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -78,6 +79,7 @@ export default function Tracking() {
   const [newCycleStartDate, setNewCycleStartDate] = useState("");
   const [newCycleClinic, setNewCycleClinic] = useState("");
   const [newCycleDoctor, setNewCycleDoctor] = useState("");
+  const [newCycleDonorConception, setNewCycleDonorConception] = useState(false);
   const [selectedSymptom, setSelectedSymptom] = useState("");
   const [symptomSeverity, setSymptomSeverity] = useState("");
   const [symptomDuration, setSymptomDuration] = useState("");
@@ -377,6 +379,7 @@ export default function Tracking() {
       // Reset form
       setNewCycleType("");
       setNewCycleStartDate("");
+      setNewCycleDonorConception(false);
       setNewCycleClinic("");
       setNewCycleDoctor("");
     },
@@ -404,6 +407,7 @@ export default function Tracking() {
       startDate: newCycleStartDate,
       clinic: newCycleClinic,
       doctor: newCycleDoctor,
+      donorConception: newCycleDonorConception,
     });
   };
 
@@ -1331,6 +1335,7 @@ export default function Tracking() {
                       <SelectContent>
                         <SelectItem value="ivf-fresh">IVF Fresh Cycle</SelectItem>
                         <SelectItem value="ivf-frozen">IVF Frozen Cycle (FET)</SelectItem>
+                        <SelectItem value="egg-freezing">Egg Freezing</SelectItem>
                         <SelectItem value="iui">IUI Cycle</SelectItem>
                         <SelectItem value="monitoring">Monitoring Cycle</SelectItem>
                         <SelectItem value="natural">Natural Cycle</SelectItem>
@@ -1379,6 +1384,29 @@ export default function Tracking() {
                       data-testid="input-doctor"
                     />
                   </div>
+
+                  <div className="flex items-center space-x-2 p-4 rounded-lg border bg-muted/50">
+                    <Checkbox
+                      id="donor-conception"
+                      checked={newCycleDonorConception}
+                      onCheckedChange={(checked) => setNewCycleDonorConception(checked === true)}
+                      data-testid="checkbox-donor-conception"
+                    />
+                    <Label
+                      htmlFor="donor-conception"
+                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                    >
+                      Donor Conception Cycle
+                    </Label>
+                  </div>
+                  {newCycleDonorConception && (
+                    <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+                      <p className="text-xs text-blue-800">
+                        <strong>Note:</strong> Donor conception cycles include additional milestones for counselling, 
+                        donor screening, and legal checks before the cycle begins.
+                      </p>
+                    </div>
+                  )}
                   
                   <Button
                     onClick={handleStartCycle}

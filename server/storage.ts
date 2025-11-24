@@ -10,10 +10,13 @@ import {
   milestones,
   doctors,
   doctorReviews,
+  reviewHelpfulnessVotes,
   forumPosts,
   forumComments,
   chatMessages,
+  directMessages,
   events,
+  communityArticles,
   type User,
   type UpsertUser,
   type Cycle,
@@ -28,6 +31,8 @@ import {
   type InsertSymptom,
   type TestResult,
   type InsertTestResult,
+  type CommunityArticle,
+  type InsertCommunityArticle,
   type Appointment,
   type InsertAppointment,
   type Milestone,
@@ -36,12 +41,16 @@ import {
   type InsertDoctor,
   type DoctorReview,
   type InsertDoctorReview,
+  type ReviewHelpfulnessVote,
+  type InsertReviewHelpfulnessVote,
   type ForumPost,
   type InsertForumPost,
   type ForumComment,
   type InsertForumComment,
   type ChatMessage,
   type InsertChatMessage,
+  type DirectMessage,
+  type InsertDirectMessage,
   type Event,
   type InsertEvent,
   type CycleStageTemplate,
@@ -152,6 +161,13 @@ export interface IStorage {
   likeForumPost(postId: string): Promise<void>;
   reactToForumPost(postId: string, userId: string, reaction: string): Promise<void>;
 
+  // Direct messaging operations
+  sendDirectMessage(message: InsertDirectMessage): Promise<DirectMessage>;
+  getConversations(userId: string): Promise<Array<{ otherUser: User; lastMessage: DirectMessage; unreadCount: number }>>;
+  getMessages(userId: string, otherUserId: string): Promise<(DirectMessage & { sender: User; receiver: User })[]>;
+  markMessagesAsRead(userId: string, senderId: string): Promise<void>;
+  getUnreadMessageCount(userId: string): Promise<number>;
+
   // Chat operations
   getUserChatMessages(userId: string, limit?: number): Promise<ChatMessage[]>;
   createChatMessage(message: InsertChatMessage): Promise<ChatMessage>;
@@ -194,6 +210,10 @@ export interface IStorage {
 
   // User deletion
   deleteUserData(userId: string): Promise<void>;
+
+  // Community articles operations
+  getCommunityArticles(): Promise<CommunityArticle[]>;
+  ensureCommunityArticlesSeeded(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -983,7 +1003,8 @@ export class DatabaseStorage implements IStorage {
         return ratingB - ratingA;
       });
     } else if (actualSortBy === "distance") {
-      // Sort by location name (alphabetical) as a proxy for distance
+      // Distance sorting is handled on the frontend with user location
+      // For now, sort by location name as fallback
       result.sort((a: Doctor, b: Doctor) => {
         const locationA = (a.location || "").toLowerCase();
         const locationB = (b.location || "").toLowerCase();
@@ -1048,16 +1069,31 @@ export class DatabaseStorage implements IStorage {
     await db.delete(doctors).where(eq(doctors.id, id));
   }
 
-  async getDoctorReviews(doctorId: string): Promise<DoctorReview[]> {
-    return await db
+  async getDoctorReviews(doctorId: string, sortBy?: "recent" | "best" | "worst"): Promise<DoctorReview[]> {
+    let query = db
       .select()
       .from(doctorReviews)
-      .where(eq(doctorReviews.doctorId, doctorId))
-      .orderBy(desc(doctorReviews.createdAt));
+      .where(eq(doctorReviews.doctorId, doctorId));
+
+    // Apply sorting
+    if (sortBy === "best") {
+      query = query.orderBy(desc(doctorReviews.rating), desc(doctorReviews.createdAt));
+    } else if (sortBy === "worst") {
+      query = query.orderBy(asc(doctorReviews.rating), desc(doctorReviews.createdAt));
+    } else {
+      // Default: most recent
+      query = query.orderBy(desc(doctorReviews.createdAt));
+    }
+
+    return await query;
   }
 
   async createDoctorReview(review: InsertDoctorReview): Promise<DoctorReview> {
-    const [newReview] = await db.insert(doctorReviews).values(review).returning();
+    // Calculate initial helpfulCount (0 for new reviews)
+    const [newReview] = await db.insert(doctorReviews).values({
+      ...review,
+      helpfulCount: 0,
+    }).returning();
     
     // Update doctor's average rating and review count
     await this.updateDoctorRating(review.doctorId);
@@ -1122,6 +1158,91 @@ export class DatabaseStorage implements IStorage {
         updatedAt: new Date(),
       })
       .where(eq(doctors.id, doctorId));
+  }
+
+  // Review helpfulness voting
+  async toggleReviewHelpfulness(reviewId: string, userId: string, helpful: boolean): Promise<{ helpful: boolean; helpfulCount: number }> {
+    // Check if user already voted
+    const existingVote = await db
+      .select()
+      .from(reviewHelpfulnessVotes)
+      .where(
+        and(
+          eq(reviewHelpfulnessVotes.reviewId, reviewId),
+          eq(reviewHelpfulnessVotes.userId, userId)
+        )
+      )
+      .limit(1);
+
+    if (existingVote.length > 0) {
+      const vote = existingVote[0];
+      // If clicking the same vote, remove it (toggle off)
+      if (vote.helpful === helpful) {
+        await db
+          .delete(reviewHelpfulnessVotes)
+          .where(eq(reviewHelpfulnessVotes.id, vote.id));
+      } else {
+        // Update to opposite vote
+        await db
+          .update(reviewHelpfulnessVotes)
+          .set({ helpful })
+          .where(eq(reviewHelpfulnessVotes.id, vote.id));
+      }
+    } else {
+      // Create new vote
+      await db.insert(reviewHelpfulnessVotes).values({
+        reviewId,
+        userId,
+        helpful,
+      });
+    }
+
+    // Recalculate helpful count
+    await this.updateReviewHelpfulCount(reviewId);
+
+    // Get updated count
+    const [review] = await db
+      .select({ helpfulCount: doctorReviews.helpfulCount })
+      .from(doctorReviews)
+      .where(eq(doctorReviews.id, reviewId))
+      .limit(1);
+
+    return {
+      helpful: existingVote.length > 0 && existingVote[0].helpful === helpful ? false : helpful,
+      helpfulCount: review?.helpfulCount || 0,
+    };
+  }
+
+  async getUserReviewVote(reviewId: string, userId: string): Promise<boolean | null> {
+    const [vote] = await db
+      .select()
+      .from(reviewHelpfulnessVotes)
+      .where(
+        and(
+          eq(reviewHelpfulnessVotes.reviewId, reviewId),
+          eq(reviewHelpfulnessVotes.userId, userId)
+        )
+      )
+      .limit(1);
+
+    return vote ? vote.helpful : null;
+  }
+
+  private async updateReviewHelpfulCount(reviewId: string): Promise<void> {
+    const helpfulCount = await db
+      .select({ count: count() })
+      .from(reviewHelpfulnessVotes)
+      .where(
+        and(
+          eq(reviewHelpfulnessVotes.reviewId, reviewId),
+          eq(reviewHelpfulnessVotes.helpful, true)
+        )
+      );
+
+    await db
+      .update(doctorReviews)
+      .set({ helpfulCount: helpfulCount[0]?.count || 0 })
+      .where(eq(doctorReviews.id, reviewId));
   }
 
   // Forum operations
@@ -1222,6 +1343,156 @@ export class DatabaseStorage implements IStorage {
       .update(forumPosts)
       .set({ likes: sql`${forumPosts.likes} + 1`, updatedAt: new Date() })
       .where(eq(forumPosts.id, postId));
+  }
+
+  // Direct messaging operations
+  async sendDirectMessage(message: InsertDirectMessage): Promise<DirectMessage> {
+    const [newMessage] = await db.insert(directMessages).values(message).returning();
+    return newMessage;
+  }
+
+  async getConversations(userId: string): Promise<Array<{ otherUser: User; lastMessage: DirectMessage; unreadCount: number }>> {
+    // Get all conversations where user is either sender or receiver
+    const sentMessages = await db
+      .select({
+        message: directMessages,
+        otherUserId: directMessages.receiverId,
+      })
+      .from(directMessages)
+      .where(eq(directMessages.senderId, userId));
+
+    const receivedMessages = await db
+      .select({
+        message: directMessages,
+        otherUserId: directMessages.senderId,
+      })
+      .from(directMessages)
+      .where(eq(directMessages.receiverId, userId));
+
+    // Combine and group by other user
+    const allMessages = [
+      ...sentMessages.map(m => ({ ...m.message, otherUserId: m.otherUserId, isSent: true })),
+      ...receivedMessages.map(m => ({ ...m.message, otherUserId: m.otherUserId, isSent: false })),
+    ];
+
+    // Group by otherUserId and get the last message for each conversation
+    const conversationsMap = new Map<string, { lastMessage: DirectMessage; unreadCount: number }>();
+    
+    for (const msg of allMessages) {
+      const otherUserId = msg.otherUserId;
+      const existing = conversationsMap.get(otherUserId);
+      
+      if (!existing || new Date(msg.createdAt || 0) > new Date(existing.lastMessage.createdAt || 0)) {
+        conversationsMap.set(otherUserId, {
+          lastMessage: msg as DirectMessage,
+          unreadCount: 0,
+        });
+      }
+    }
+
+    // Count unread messages for each conversation
+    for (const [otherUserId] of conversationsMap) {
+      const unreadCount = await db
+        .select({ count: count() })
+        .from(directMessages)
+        .where(
+          and(
+            eq(directMessages.senderId, otherUserId),
+            eq(directMessages.receiverId, userId),
+            eq(directMessages.read, false)
+          )
+        );
+      
+      const conv = conversationsMap.get(otherUserId);
+      if (conv) {
+        conv.unreadCount = Number(unreadCount[0]?.count || 0);
+      }
+    }
+
+    // Get user details for each conversation
+    const otherUserIds = Array.from(conversationsMap.keys());
+    if (otherUserIds.length === 0) {
+      return [];
+    }
+
+    const otherUsers = await db
+      .select()
+      .from(users)
+      .where(inArray(users.id, otherUserIds));
+
+    const userMap = new Map(otherUsers.map(u => [u.id, u]));
+
+    // Build result array
+    const conversations = Array.from(conversationsMap.entries())
+      .map(([otherUserId, data]) => ({
+        otherUser: userMap.get(otherUserId)!,
+        lastMessage: data.lastMessage,
+        unreadCount: data.unreadCount,
+      }))
+      .filter(conv => conv.otherUser) // Filter out any missing users
+      .sort((a, b) => {
+        const dateA = new Date(a.lastMessage.createdAt || 0).getTime();
+        const dateB = new Date(b.lastMessage.createdAt || 0).getTime();
+        return dateB - dateA; // Most recent first
+      });
+
+    return conversations;
+  }
+
+  async getMessages(userId: string, otherUserId: string): Promise<(DirectMessage & { sender: User; receiver: User })[]> {
+    // Get all users involved (userId and otherUserId)
+    const allUserIds = [userId, otherUserId];
+    const allUsers = await db
+      .select()
+      .from(users)
+      .where(inArray(users.id, allUserIds));
+    const userMap = new Map(allUsers.map(u => [u.id, u]));
+
+    // Get messages
+    const messages = await db
+      .select()
+      .from(directMessages)
+      .where(
+        or(
+          and(eq(directMessages.senderId, userId), eq(directMessages.receiverId, otherUserId)),
+          and(eq(directMessages.senderId, otherUserId), eq(directMessages.receiverId, userId))
+        )
+      )
+      .orderBy(asc(directMessages.createdAt));
+
+    // Map messages with sender and receiver
+    return messages.map((message) => ({
+      ...message,
+      sender: userMap.get(message.senderId)!,
+      receiver: userMap.get(message.receiverId)!,
+    }));
+  }
+
+  async markMessagesAsRead(userId: string, senderId: string): Promise<void> {
+    await db
+      .update(directMessages)
+      .set({ read: true })
+      .where(
+        and(
+          eq(directMessages.senderId, senderId),
+          eq(directMessages.receiverId, userId),
+          eq(directMessages.read, false)
+        )
+      );
+  }
+
+  async getUnreadMessageCount(userId: string): Promise<number> {
+    const result = await db
+      .select({ count: count() })
+      .from(directMessages)
+      .where(
+        and(
+          eq(directMessages.receiverId, userId),
+          eq(directMessages.read, false)
+        )
+      );
+    
+    return Number(result[0]?.count || 0);
   }
 
   // Chat operations
@@ -1484,7 +1755,8 @@ export class DatabaseStorage implements IStorage {
       }
       return new Date().toISOString().split("T")[0];
     }
-    const offset = Math.max(day, 1) - 1;
+    // Handle negative days (pre-cycle milestones) and positive days
+    const offset = day < 0 ? day : Math.max(day, 1) - 1;
     base.setDate(base.getDate() + offset);
     return base.toISOString().split("T")[0];
   }
@@ -1510,6 +1782,11 @@ export class DatabaseStorage implements IStorage {
     if (normalized.includes("luteal")) return "luteal-phase";
     if (normalized.includes("menstrual") || normalized.includes("period")) return "cycle-start";
     if (normalized.includes("iui")) return "iui-procedure";
+    if (normalized.includes("insemination")) return "iui-procedure";
+    if (normalized.includes("ovulation") && normalized.includes("induction")) return "stimulation-start";
+    if (normalized.includes("counselling") || normalized.includes("counseling")) return "counselling";
+    if (normalized.includes("donor") && normalized.includes("screening")) return "donor-screening";
+    if (normalized.includes("waiting") && normalized.includes("period")) return "waiting-period";
 
     return normalized
       .replace(/[^a-z0-9]+/g, "-")
@@ -1556,7 +1833,8 @@ export class DatabaseStorage implements IStorage {
 
     const templateKey = normalizedType === "fet" ? "ivf_frozen" : normalizedType;
 
-    const templateStages: CycleStageTemplate[] = await db
+    // Get base cycle milestones
+    let templateStages: CycleStageTemplate[] = await db
       .select()
       .from(cycleStageTemplates)
       .where(eq(cycleStageTemplates.cycleType, templateKey))
@@ -1564,6 +1842,32 @@ export class DatabaseStorage implements IStorage {
         asc(cycleStageTemplates.dayStart),
         asc(cycleStageTemplates.stage),
       );
+
+    // For Egg Freezing, only include milestones up to and including egg collection
+    if (normalizedType === "egg_freezing" || normalizedType === "egg-freezing") {
+      templateStages = templateStages.filter((stage) => {
+        const stageLower = stage.stage.toLowerCase();
+        return (
+          stageLower.includes("menstrual") ||
+          stageLower.includes("stimulation") ||
+          stageLower.includes("trigger") ||
+          stageLower.includes("egg collection") ||
+          stageLower.includes("egg collection & freezing")
+        );
+      });
+    }
+
+    // Add donor conception milestones if applicable
+    if (cycle.donorConception) {
+      const donorStages: CycleStageTemplate[] = await db
+        .select()
+        .from(cycleStageTemplates)
+        .where(eq(cycleStageTemplates.cycleType, "donor_conception"))
+        .orderBy(asc(cycleStageTemplates.dayStart), asc(cycleStageTemplates.stage));
+
+      // Combine donor milestones (pre-cycle) with cycle milestones
+      templateStages = [...donorStages, ...templateStages];
+    }
 
     if (!templateStages.length) {
       return;
@@ -1575,7 +1879,7 @@ export class DatabaseStorage implements IStorage {
         cycleId: cycle.id,
         type: this.mapStageToMilestoneType(template.stage),
         title: template.stage,
-        date: this.calculateMilestoneDateString(cycleStartDate, template.dayStart),
+        date: this.calculateMilestoneDateString(cycleStartDate, template.dayStart || 1),
         status: "pending",
         notes: notes || undefined,
       };
@@ -1586,6 +1890,174 @@ export class DatabaseStorage implements IStorage {
 
   async deleteUserData(userId: string): Promise<void> {
     await db.delete(users).where(eq(users.id, userId));
+  }
+
+  async getCommunityArticles(): Promise<CommunityArticle[]> {
+    await ensureDbInitialized();
+    const articles = await db
+      .select()
+      .from(communityArticles)
+      .orderBy(asc(communityArticles.displayOrder), asc(communityArticles.createdAt));
+    return articles;
+  }
+
+  async ensureCommunityArticlesSeeded(): Promise<void> {
+    await ensureDbInitialized();
+    
+    const articles: InsertCommunityArticle[] = [
+      {
+        id: "ivf-process",
+        title: "A guide to the IVF Process",
+        summary: "Detailed guide for what to expect with an IVF process",
+        url: "https://yourivfsuccess.com.au/about-ivf-treatment/process",
+        category: "IVF",
+        tags: ["IVF"],
+        displayOrder: 1,
+      },
+      {
+        id: "egg-retrieval",
+        title: "Egg retrieval: what to expect & recovery",
+        summary: "Detailed guide to an egg retrieval",
+        url: "https://www.newlifeivf.com.au/your-guide-to-a-successful-egg-collection/?utm_source=chatgpt.com",
+        category: "Egg",
+        tags: ["Egg"],
+        displayOrder: 2,
+      },
+      {
+        id: "embryo-grading",
+        title: "Embryo culture and grading (full guide)",
+        summary: "Explanation of embryo grading according to Adora fertility",
+        url: "https://www.adorafertility.com.au/how-embryos-are-graded/?utm_source=chatgpt.com",
+        category: "Embryo",
+        tags: ["Egg", "Embryo"],
+        displayOrder: 3,
+      },
+      {
+        id: "fet",
+        title: "Frozen Embryo Transfers",
+        summary: "What is a frozen embryo transfer",
+        url: "https://www.lifefertility.com.au/resources/factsheets/frozen-embryo-transfer/?utm_source=chatgpt.com",
+        category: "FET",
+        tags: ["Embryo", "FET", "Egg"],
+        displayOrder: 4,
+      },
+      {
+        id: "ohss",
+        title: "What is OHSS",
+        summary: "Information on OHSS",
+        url: "https://www.mivf.com.au/sites/mivf/files/2020-08/MVF01%20OHSS%20Factsheet%20July%202020_2.pdf?utm_source=chatgpt.com",
+        category: "OHSS",
+        tags: ["OHSS", "retrieval", "IVF"],
+        displayOrder: 5,
+      },
+      {
+        id: "latest-findings",
+        title: "Latest Research",
+        summary: "Interested research from Virtus",
+        url: "https://www.ivf.com.au/about-us/latest-research",
+        category: "IVF",
+        tags: ["IVF"],
+        displayOrder: 6,
+      },
+      {
+        id: "ai-algorithm",
+        title: "New AI algorithm sparks hope for infertile men in Australia",
+        summary: "IVF Australia's new AI algorithm sparks hope for infertile men in Australia",
+        url: "https://www.ivf.com.au/blog/new-ai-algorithm-for-infertile-men",
+        category: "AI",
+        tags: ["IVF", "AI", "Males Infertility"],
+        displayOrder: 7,
+      },
+      {
+        id: "art-intelligence",
+        title: "How artificial intelligence is improving IVF outcomes",
+        summary: "How artificial intelligence is improving IVF outcomes",
+        url: "https://www.ivf.com.au/blog/improving-IVF-success-artificial-intelligence",
+        category: "AI",
+        tags: ["AI"],
+        displayOrder: 8,
+      },
+      {
+        id: "embryo-culture",
+        title: "Embryo Culture Environmental Impacts",
+        summary: "Does single embryo culture under atmospheric or reduced oxygen alter preimplantation metabolism and post-implantation development compared with culture in groups?",
+        url: "https://www.ivf.com.au/about-us/latest-research/individual-culture-and-atmospheric-oxygen-during-culture",
+        category: "Embryo",
+        tags: ["Embryo"],
+        displayOrder: 9,
+      },
+      {
+        id: "success-rates",
+        title: "Success rates",
+        summary: "Success rates of IVF",
+        url: "https://www.ivf.com.au/success-rates/ivf-success-rates",
+        category: "IVF",
+        tags: ["Success", "IVF"],
+        displayOrder: 10,
+      },
+      {
+        id: "fvr",
+        title: "Frozen is as good as fresh",
+        summary: "New Australian study is good news for women who are thinking about freezing their eggs",
+        url: "https://www.virtushealth.com.au/investor-centre/asx-announcements/frozen-is-as-good-as-fresh-new-australian-study-is-good-news-for-women-who-are-thinking-about",
+        category: "FET",
+        tags: ["Embryo", "FET", "Egg"],
+        displayOrder: 11,
+      },
+      {
+        id: "miscarriages",
+        title: "Understanding Miscarriages",
+        summary: "Detailed explanation of miscarriages",
+        url: "https://www.thewomens.org.au/health-information/pregnancy-and-birth/pregnancy-problems/early-pregnancy-problems/miscarriage",
+        category: "Miscarriage",
+        tags: ["Miscarriage"],
+        displayOrder: 12,
+      },
+      {
+        id: "what-is-dnc",
+        title: "What to expect at a D&C",
+        summary: "What you can expect when having a D&C",
+        url: "https://www.mayoclinic.org/tests-procedures/dilation-and-curettage/about/pac-20384910",
+        category: "Miscarriage",
+        tags: ["Miscarriage"],
+        displayOrder: 13,
+      },
+      {
+        id: "recurring-misc",
+        title: "Recurrent Miscarriage",
+        summary: "What recurrent miscarriages may mean",
+        url: "https://miscarriageaustralia.com.au/understanding-miscarriage/recurrent-miscarriage/",
+        category: "Miscarriage",
+        tags: ["Miscarriage"],
+        displayOrder: 14,
+      },
+      {
+        id: "icsi",
+        title: "IVF vs ICSI",
+        summary: "Difference between IVF and ICSI",
+        url: "https://access.org.au/wp-content/uploads/2010/01/17-ivf-and-icsi.pdf",
+        category: "IVF",
+        tags: ["IVF", "ICSI"],
+        displayOrder: 15,
+      },
+    ];
+
+    // Check if articles already exist
+    const existing = await db.select().from(communityArticles).limit(1);
+    
+    if (existing.length === 0) {
+      // Insert all articles
+      try {
+        await db.insert(communityArticles).values(articles);
+        console.log(`[Storage] Seeded ${articles.length} community articles`);
+      } catch (error: any) {
+        // If articles already exist (race condition), that's fine
+        if (error?.code !== '23505') { // PostgreSQL unique violation
+          throw error;
+        }
+        console.log(`[Storage] Community articles already seeded`);
+      }
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Plus, Heart, MessageCircle, Star, Smile, Trash2, MoreVertical } from "lucide-react";
+import { Plus, Heart, MessageCircle, Star, Smile, Trash2, MoreVertical, ExternalLink, AlertCircle, Send } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { useAuth } from "@/hooks/useAuth";
+import { useLocation } from "wouter";
 import type { ForumPost, ForumComment, User } from "@shared/schema";
 
 interface ForumPostWithUser extends ForumPost {
@@ -23,6 +24,14 @@ interface ForumPostWithUser extends ForumPost {
 
 interface ForumCommentWithUser extends ForumComment {
   user: User;
+}
+
+interface CommunityArticle {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  category: string;
 }
 
 const reactions = [
@@ -41,10 +50,17 @@ export default function Community() {
   const [newPostCategory, setNewPostCategory] = useState("question");
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
   const [showReactions, setShowReactions] = useState<string | null>(null);
+  const [, setLocation] = useLocation();
   
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user: currentUser } = useAuth();
+
+  // Load community articles from API
+  const { data: articles = [], isLoading: articlesLoading, error: articlesError } = useQuery<CommunityArticle[]>({
+    queryKey: ["/api/community/articles"],
+    enabled: activeTab === "articles",
+  });
 
   const { data: forumPosts = [], isLoading } = useQuery<ForumPostWithUser[]>({
     queryKey: ["/api/forum/posts"],
@@ -334,8 +350,23 @@ export default function Community() {
                             <span className="text-xs text-muted-foreground" data-testid={`timestamp-${post.id}`}>
                               {formatTimeAgo(post.createdAt || new Date())}
                             </span>
+                            {currentUser && post.userId !== (currentUser as any).id ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  setLocation(`/messages?userId=${post.userId}`);
+                                }}
+                                data-testid={`send-message-${post.id}`}
+                              >
+                                <Send size={12} className="mr-1" />
+                                Message
+                              </Button>
+                            ) : null}
                           </div>
-                          {currentUser && post.userId === (currentUser as any).id && (
+                          {currentUser && post.userId === (currentUser as any).id ? (
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button
@@ -358,7 +389,7 @@ export default function Community() {
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
-                          )}
+                          ) : null}
                         </div>
                         <h4 className="font-medium text-card-foreground mb-2" data-testid={`post-title-${post.id}`}>
                           {post.title}
@@ -455,11 +486,79 @@ export default function Community() {
           </TabsContent>
           
           <TabsContent value="articles" className="mt-6">
-            <Card className="rounded-2xl p-6 shadow-sm text-center">
-              <p className="text-muted-foreground" data-testid="articles-placeholder">
-                Educational articles coming soon! Check back for helpful resources and medical information.
-              </p>
+            {/* Disclaimer */}
+            <Card className="rounded-xl p-4 mb-6 bg-amber-50/50 border border-amber-200/50">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-amber-900 mb-1.5">External Links Disclaimer</p>
+                  <p className="text-xs text-amber-800 leading-relaxed">
+                    The articles below link to external websites. Bloom is not responsible for the content, accuracy, or availability of these external sites. Always consult with your healthcare provider for medical advice.
+                  </p>
+                </div>
+              </div>
             </Card>
+
+            {/* Articles Grid */}
+            {articlesLoading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[...Array(16)].map((_, i) => (
+                  <Card key={i} className="rounded-2xl p-6 shadow-sm animate-pulse">
+                    <div className="h-4 bg-gray-200 rounded w-3/4 mb-3"></div>
+                    <div className="h-3 bg-gray-200 rounded w-full mb-2"></div>
+                    <div className="h-3 bg-gray-200 rounded w-5/6"></div>
+                  </Card>
+                ))}
+              </div>
+            ) : articlesError ? (
+              <Card className="rounded-xl p-6 shadow-sm text-center">
+                <p className="text-destructive" data-testid="articles-error">
+                  Failed to load articles. Please try refreshing the page.
+                </p>
+              </Card>
+            ) : articles.length === 0 ? (
+              <Card className="rounded-xl p-6 shadow-sm text-center">
+                <p className="text-muted-foreground" data-testid="articles-placeholder">
+                  No articles available at this time. Please check back later.
+                </p>
+              </Card>
+            ) : (
+              <div className="space-y-4">
+                {articles.map((article) => (
+                  <Card
+                    key={article.id}
+                    className="rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-200 cursor-pointer group border-2 hover:border-primary/40 bg-white"
+                    onClick={() => {
+                      window.open(article.url, '_blank', 'noopener,noreferrer');
+                    }}
+                    data-testid={`article-card-${article.id}`}
+                  >
+                    <div className="flex items-start justify-between mb-3 gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-3 mb-2">
+                          <span className="text-xs font-semibold text-primary bg-primary/10 px-3 py-1.5 rounded-md">
+                            {article.category}
+                          </span>
+                          <ExternalLink className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors flex-shrink-0" />
+                        </div>
+                        <h3 className="font-bold text-lg mb-2 group-hover:text-primary transition-colors">
+                          {article.title}
+                        </h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {article.summary}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pt-3 border-t border-gray-100 mt-3">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <ExternalLink className="h-3.5 w-3.5 flex-shrink-0" />
+                        <span className="font-medium">Opens in new window</span>
+                      </p>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
           </TabsContent>
           
           <TabsContent value="faqs" className="mt-6">

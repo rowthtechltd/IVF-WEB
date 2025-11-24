@@ -18,6 +18,7 @@ import {
   insertForumPostSchema,
   insertForumCommentSchema,
   insertChatMessageSchema,
+  insertDirectMessageSchema,
 } from "@shared/schema";
 export async function registerRoutes(app: Express): Promise<Server> {
   console.log("[Routes] ========== REGISTERING ROUTES ==========");
@@ -65,7 +66,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { email, password } = authSchema.parse(req.body);
       const supabase = getSupabaseClient();
-      console.log("[Login] Attempting to sign in with email:", supabase);
+      console.log("[Login] Attempting to sign in with email:", email);
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -329,6 +330,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/cycles", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.id;
+      // Parse and validate with schema (includes donorConception)
       const cycleData = insertCycleSchema.parse(req.body);
       const cycle = await storage.createCycle({ userId, ...cycleData });
       res.json(cycle);
@@ -1059,7 +1061,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/doctors/:id/reviews", async (req, res) => {
     try {
       const { id } = req.params;
-      const reviews = await storage.getDoctorReviews(id);
+      const sortBy = req.query.sortBy as "recent" | "best" | "worst" | undefined;
+      const reviews = await storage.getDoctorReviews(id, sortBy);
       res.json(reviews);
     } catch (error) {
       console.error("Error fetching reviews:", error);
@@ -1152,7 +1155,79 @@ export async function registerRoutes(app: Express): Promise<Server> {
     },
   );
 
+  // Review helpfulness voting
+  app.post(
+    "/api/reviews/:reviewId/helpful",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { reviewId } = req.params;
+        const userId = req.user.id;
+        const { helpful } = req.body; // true or false
+
+        if (typeof helpful !== "boolean") {
+          return res.status(400).json({ message: "helpful must be a boolean" });
+        }
+
+        const result = await storage.toggleReviewHelpfulness(reviewId, userId, helpful);
+        res.json(result);
+      } catch (error) {
+        console.error("Error toggling review helpfulness:", error);
+        res.status(500).json({ message: "Failed to toggle review helpfulness" });
+      }
+    },
+  );
+
+  app.get(
+    "/api/reviews/:reviewId/helpful",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const { reviewId } = req.params;
+        const userId = req.user.id;
+
+        const vote = await storage.getUserReviewVote(reviewId, userId);
+        res.json({ helpful: vote });
+      } catch (error) {
+        console.error("Error getting user review vote:", error);
+        res.status(500).json({ message: "Failed to get user review vote" });
+      }
+    },
+  );
+
+  // Create new doctor/clinic
+  app.post(
+    "/api/doctors",
+    isAuthenticated,
+    async (req: any, res) => {
+      try {
+        const doctorData = insertDoctorSchema.parse(req.body);
+        const doctor = await storage.createDoctor(doctorData);
+        res.json(doctor);
+      } catch (error: any) {
+        console.error("Error creating doctor:", error);
+        if (error instanceof z.ZodError) {
+          return res.status(400).json({ message: "Invalid doctor data", errors: error.errors });
+        }
+        res.status(500).json({ message: "Failed to create doctor" });
+      }
+    },
+  );
+
   // Forum routes
+  // Community articles endpoint (public, no auth required)
+  app.get("/api/community/articles", async (req, res) => {
+    try {
+      // Ensure articles are seeded
+      await storage.ensureCommunityArticlesSeeded();
+      const articles = await storage.getCommunityArticles();
+      res.json(articles);
+    } catch (error) {
+      console.error("Error fetching community articles:", error);
+      res.status(500).json({ message: "Failed to fetch community articles" });
+    }
+  });
+
   app.get("/api/forum/posts", async (req, res) => {
     try {
       const { category, limit } = req.query;
@@ -1279,6 +1354,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     },
   );
+
+  // Direct messaging routes
+  app.get("/api/messages/conversations", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const conversations = await storage.getConversations(userId);
+      res.json(conversations);
+    } catch (error) {
+      console.error("Error fetching conversations:", error);
+      res.status(500).json({ message: "Failed to fetch conversations" });
+    }
+  });
+
+  app.get("/api/messages/unread-count", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const count = await storage.getUnreadMessageCount(userId);
+      res.json({ count });
+    } catch (error) {
+      console.error("Error fetching unread count:", error);
+      res.status(500).json({ message: "Failed to fetch unread count" });
+    }
+  });
+
+  app.get("/api/messages/:otherUserId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { otherUserId } = req.params;
+      const messages = await storage.getMessages(userId, otherUserId);
+      res.json(messages);
+    } catch (error) {
+      console.error("Error fetching messages:", error);
+      res.status(500).json({ message: "Failed to fetch messages" });
+    }
+  });
+
+  app.post("/api/messages", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { receiverId, content } = req.body;
+
+      if (!receiverId || !content) {
+        return res.status(400).json({ message: "Receiver ID and content are required" });
+      }
+
+      const messageData = insertDirectMessageSchema.parse({
+        senderId: userId,
+        receiverId,
+        content,
+        read: false,
+      });
+
+      const message = await storage.sendDirectMessage(messageData);
+      res.json(message);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      res.status(500).json({ message: "Failed to send message" });
+    }
+  });
+
+  app.post("/api/messages/:senderId/read", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { senderId } = req.params;
+      await storage.markMessagesAsRead(userId, senderId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error marking messages as read:", error);
+      res.status(500).json({ message: "Failed to mark messages as read" });
+    }
+  });
 
   // Chat routes
   app.get("/api/chat/messages", isAuthenticated, async (req: any, res) => {
