@@ -4,7 +4,4 @@ services:
     container_name: bloom_fullstack
     # Using host network mode to access localhost PostgreSQL
     network_mode: "host"
-    # Environment variables from .env file (loaded by docker-compose)
-    env_file:
-      - .env
     restart: always

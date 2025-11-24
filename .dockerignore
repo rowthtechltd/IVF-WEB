@@ -10,9 +10,9 @@ out
 build
 
 # Environment files (don't copy .env into image - use env vars instead)
-.env
-.env.local
-.env.*.local
+# .env
+# .env.local
+# .env.*.local
 
 # Git
 .git
