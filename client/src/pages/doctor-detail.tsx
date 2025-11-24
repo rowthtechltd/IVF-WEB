@@ -25,7 +25,9 @@ import {
   Filter,
   Stethoscope,
   Edit,
-  Trash2
+  Trash2,
+  ThumbsUp,
+  Plus
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -52,9 +54,23 @@ export default function DoctorDetail() {
 
   const [reviewSort, setReviewSort] = useState<"recent" | "best" | "worst">("recent");
   const [showReviewForm, setShowReviewForm] = useState(false);
+  const [showCreateDoctorDialog, setShowCreateDoctorDialog] = useState(false);
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewComment, setReviewComment] = useState("");
+  const [reviewPrice, setReviewPrice] = useState<string>("");
+  const [reviewTreatmentType, setReviewTreatmentType] = useState<string>("");
   const [reviewAnonymous, setReviewAnonymous] = useState(false);
+  const [newDoctorForm, setNewDoctorForm] = useState({
+    name: "",
+    specialty: "",
+    clinic: "",
+    location: "",
+    address: "",
+    phone: "",
+    email: "",
+    website: "",
+    bulkBilling: false,
+  });
   
   // Booking state
   const [showBookingDialog, setShowBookingDialog] = useState(false);
@@ -85,6 +101,7 @@ export default function DoctorDetail() {
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
+    libraries: ['maps', 'places'], // Must match the libraries used in doctors.tsx
   });
 
   // Get current user ID
@@ -113,7 +130,7 @@ export default function DoctorDetail() {
 
   // Create review mutation
   const createReviewMutation = useMutation({
-    mutationFn: async (data: { rating: number; comment: string; anonymous: boolean }) => {
+    mutationFn: async (data: { rating: number; comment: string; price?: string; treatmentType?: string; anonymous: boolean }) => {
       await apiRequest("POST", `/api/doctors/${doctorId}/reviews`, data);
     },
     onSuccess: () => {
@@ -127,12 +144,49 @@ export default function DoctorDetail() {
       setShowReviewForm(false);
       setReviewRating(5);
       setReviewComment("");
+      setReviewPrice("");
+      setReviewTreatmentType("");
       setReviewAnonymous(false);
     },
     onError: (error: Error) => {
       toast({
         title: "Error",
         description: error.message || "Failed to submit review",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Create doctor mutation
+  const createDoctorMutation = useMutation({
+    mutationFn: async (data: typeof newDoctorForm) => {
+      const response = await apiRequest("POST", "/api/doctors", data);
+      return response.json();
+    },
+    onSuccess: (newDoctor) => {
+      toast({
+        title: "Success",
+        description: "Doctor/clinic created successfully!",
+      });
+      setShowCreateDoctorDialog(false);
+      setNewDoctorForm({
+        name: "",
+        specialty: "",
+        clinic: "",
+        location: "",
+        address: "",
+        phone: "",
+        email: "",
+        website: "",
+        bulkBilling: false,
+      });
+      // Navigate to the new doctor's page
+      navigate(`/doctors/${newDoctor.id}`);
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to create doctor/clinic",
         variant: "destructive",
       });
     },
@@ -150,8 +204,52 @@ export default function DoctorDetail() {
     createReviewMutation.mutate({
       rating: reviewRating,
       comment: reviewComment,
+      price: reviewPrice || undefined,
+      treatmentType: reviewTreatmentType || undefined,
       anonymous: reviewAnonymous,
     });
+  };
+
+  const handleCreateDoctor = () => {
+    if (!newDoctorForm.name.trim() || !newDoctorForm.specialty || !newDoctorForm.location) {
+      toast({
+        title: "Missing Information",
+        description: "Please fill in all required fields (Name, Specialty, Location)",
+        variant: "destructive",
+      });
+      return;
+    }
+    createDoctorMutation.mutate(newDoctorForm);
+  };
+
+  // Helpfulness voting mutation
+  const helpfulnessMutation = useMutation({
+    mutationFn: async ({ reviewId, helpful }: { reviewId: string; helpful: boolean }) => {
+      const response = await apiRequest("POST", `/api/reviews/${reviewId}/helpful`, { helpful });
+      return response.json();
+    },
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/doctors", doctorId, "reviews"] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update helpfulness",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleToggleHelpful = (reviewId: string, helpful: boolean) => {
+    if (!currentUserId) {
+      toast({
+        title: "Please Login",
+        description: "You need to be logged in to vote on reviews",
+        variant: "destructive",
+      });
+      return;
+    }
+    helpfulnessMutation.mutate({ reviewId, helpful });
   };
 
   // Booking mutation
@@ -168,6 +266,24 @@ export default function DoctorDetail() {
         cycleId: activeCycle?.id || null,
       };
       await apiRequest("POST", "/api/events", eventData);
+
+      if (activeCycle?.id) {
+        const appointmentDate = new Date(data.date);
+        if (data.time) {
+          const [hours, minutes] = data.time.split(":");
+          appointmentDate.setHours(Number(hours), Number(minutes), 0, 0);
+        }
+
+        await apiRequest("POST", "/api/appointments", {
+          cycleId: activeCycle.id,
+          type: "doctor_visit",
+          title: `Appointment with ${doctor?.name}`,
+          date: appointmentDate.toISOString(),
+          location: doctor?.location || doctor?.address || null,
+          doctorName: doctor?.name || null,
+          notes: data.notes || null,
+        });
+      }
     },
     onSuccess: () => {
       toast({
@@ -758,21 +874,176 @@ export default function DoctorDetail() {
       {/* Reviews Section */}
       <div className="px-6 mb-6">
         <Card className="rounded-2xl p-5 border-2 border-gray-200">
-          <div className="flex flex-col gap-4 mb-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-base text-foreground flex items-center">
-                <MessageSquare className="mr-2 text-gray-500" size={18} />
+          <div className="flex flex-col gap-4 mb-6">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <h2 className="font-semibold text-lg text-gray-900 flex items-center">
+                <MessageSquare className="mr-2 text-gray-600 flex-shrink-0" size={20} />
                 Reviews
               </h2>
-              <Dialog open={showReviewForm} onOpenChange={setShowReviewForm}>
+              <div className="flex gap-2 flex-wrap">
+                <Dialog open={showCreateDoctorDialog} onOpenChange={setShowCreateDoctorDialog}>
+                  <DialogTrigger asChild>
+                    <Button 
+                      size="sm"
+                      variant="outline"
+                      className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 whitespace-nowrap"
+                      data-testid="button-create-doctor"
+                    >
+                      <Plus size={14} className="mr-2" />
+                      <span className="hidden sm:inline">Add Doctor/Clinic</span>
+                      <span className="sm:hidden">Add</span>
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle>Add New Doctor/Clinic</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 mt-4">
+                      <div>
+                        <Label htmlFor="new-doctor-name" className="text-sm font-medium">
+                          Doctor Name or Clinic Name <span className="text-red-500">*</span>
+                        </Label>
+                        <Input
+                          id="new-doctor-name"
+                          value={newDoctorForm.name}
+                          onChange={(e) => setNewDoctorForm(prev => ({ ...prev, name: e.target.value }))}
+                          className="mt-1"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="new-doctor-specialty" className="text-sm font-medium">
+                          Specialty <span className="text-red-500">*</span>
+                        </Label>
+                        <Select 
+                          value={newDoctorForm.specialty} 
+                          onValueChange={(value) => setNewDoctorForm(prev => ({ ...prev, specialty: value }))}
+                        >
+                          <SelectTrigger className="mt-1">
+                            <SelectValue placeholder="Select specialty" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {["Reproductive Endocrinologist", "Fertility Specialist", "Gynaecologist", "Obstetrician", "Andrologist", "Genetic Counsellor", "Other"].map(specialty => (
+                              <SelectItem key={specialty} value={specialty}>{specialty}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor="new-doctor-clinic" className="text-sm font-medium">
+                          Associated Clinic
+                        </Label>
+                        <Input
+                          id="new-doctor-clinic"
+                          value={newDoctorForm.clinic}
+                          onChange={(e) => setNewDoctorForm(prev => ({ ...prev, clinic: e.target.value }))}
+                          className="mt-1"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="new-doctor-location" className="text-sm font-medium">
+                          Location <span className="text-red-500">*</span>
+                        </Label>
+                        <Select 
+                          value={newDoctorForm.location} 
+                          onValueChange={(value) => setNewDoctorForm(prev => ({ ...prev, location: value }))}
+                        >
+                          <SelectTrigger className="mt-1">
+                            <SelectValue placeholder="Select location" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {["Sydney CBD", "Bondi Junction", "Parramatta", "North Sydney", "Chatswood", "Liverpool", "Blacktown", "Hornsby", "Other"].map(location => (
+                              <SelectItem key={location} value={location}>{location}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor="new-doctor-address" className="text-sm font-medium">
+                          Full Address
+                        </Label>
+                        <Input
+                          id="new-doctor-address"
+                          value={newDoctorForm.address}
+                          onChange={(e) => setNewDoctorForm(prev => ({ ...prev, address: e.target.value }))}
+                          className="mt-1"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor="new-doctor-phone" className="text-sm font-medium">
+                            Phone Number
+                          </Label>
+                          <Input
+                            id="new-doctor-phone"
+                            value={newDoctorForm.phone}
+                            onChange={(e) => setNewDoctorForm(prev => ({ ...prev, phone: e.target.value }))}
+                            className="mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="new-doctor-email" className="text-sm font-medium">
+                            Email Address
+                          </Label>
+                          <Input
+                            id="new-doctor-email"
+                            type="email"
+                            value={newDoctorForm.email}
+                            onChange={(e) => setNewDoctorForm(prev => ({ ...prev, email: e.target.value }))}
+                            className="mt-1"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <Label htmlFor="new-doctor-website" className="text-sm font-medium">
+                          Website
+                        </Label>
+                        <Input
+                          id="new-doctor-website"
+                          type="url"
+                          value={newDoctorForm.website}
+                          onChange={(e) => setNewDoctorForm(prev => ({ ...prev, website: e.target.value }))}
+                          className="mt-1"
+                        />
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="new-doctor-bulk-billing"
+                          checked={newDoctorForm.bulkBilling}
+                          onCheckedChange={(checked) => setNewDoctorForm(prev => ({ ...prev, bulkBilling: checked as boolean }))}
+                        />
+                        <Label htmlFor="new-doctor-bulk-billing" className="text-sm">
+                          Offers Bulk Billing
+                        </Label>
+                      </div>
+                      <div className="flex space-x-2 pt-2">
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowCreateDoctorDialog(false)}
+                          className="flex-1"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          onClick={handleCreateDoctor}
+                          disabled={createDoctorMutation.isPending}
+                          className="flex-1 bg-black text-white hover:bg-gray-800"
+                        >
+                          {createDoctorMutation.isPending ? "Creating..." : "Create Doctor/Clinic"}
+                        </Button>
+                      </div>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+                <Dialog open={showReviewForm} onOpenChange={setShowReviewForm}>
                 <DialogTrigger asChild>
                   <Button 
                     size="sm"
-                    className="bg-black text-white hover:bg-gray-800"
+                    className="bg-black text-white hover:bg-gray-800 whitespace-nowrap"
                     data-testid="button-write-review"
                   >
                     <MessageSquare size={14} className="mr-2" />
-                    Write Review
+                    <span className="hidden sm:inline">Write Review</span>
+                    <span className="sm:hidden">Review</span>
                   </Button>
                 </DialogTrigger>
                 <DialogContent className="max-w-md">
@@ -813,6 +1084,41 @@ export default function DoctorDetail() {
                         data-testid="textarea-review-comment"
                       />
                     </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="review-price" className="text-sm font-medium">
+                          Price (Optional)
+                        </Label>
+                        <Input
+                          id="review-price"
+                          type="number"
+                          placeholder="e.g., 5000"
+                          value={reviewPrice}
+                          onChange={(e) => setReviewPrice(e.target.value)}
+                          className="mt-1"
+                          data-testid="input-review-price"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="review-treatment-type" className="text-sm font-medium">
+                          Treatment Type (Optional)
+                        </Label>
+                        <Select value={reviewTreatmentType || undefined} onValueChange={(value) => setReviewTreatmentType(value || "")}>
+                          <SelectTrigger className="mt-1" data-testid="select-review-treatment-type">
+                            <SelectValue placeholder="Select type (Optional)" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="IVF">IVF</SelectItem>
+                            <SelectItem value="IUI">IUI</SelectItem>
+                            <SelectItem value="FET">Frozen Embryo Transfer</SelectItem>
+                            <SelectItem value="Egg Freezing">Egg Freezing</SelectItem>
+                            <SelectItem value="Consultation">Consultation</SelectItem>
+                            <SelectItem value="Other">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
                     
                     <div className="flex items-center space-x-2">
                       <Checkbox
@@ -847,14 +1153,15 @@ export default function DoctorDetail() {
                   </div>
                 </DialogContent>
               </Dialog>
+              </div>
             </div>
             
             {/* Sort Filter */}
             {reviews.length > 0 && (
-              <div className="flex items-center space-x-2">
-                <Filter size={14} className="text-gray-500" />
+              <div className="flex items-center gap-2">
+                <Filter size={18} className="text-gray-500 flex-shrink-0" />
                 <Select value={reviewSort} onValueChange={(value: "recent" | "best" | "worst") => setReviewSort(value)}>
-                  <SelectTrigger className="w-full sm:w-48 bg-white border-2 border-gray-300 text-black h-9" data-testid="review-sort-select">
+                  <SelectTrigger className="w-full sm:w-52 bg-white border-2 border-gray-300 text-gray-700 h-10 font-medium" data-testid="review-sort-select">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-white border border-gray-200">
@@ -879,65 +1186,107 @@ export default function DoctorDetail() {
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {sortedReviews.map((review) => (
-                <Card key={review.id} className="p-4 border border-gray-200 bg-gray-50" data-testid={`review-card-${review.id}`}>
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="flex items-center space-x-2">
-                      <div className="flex">
+                <Card key={review.id} className="p-5 border border-gray-200 bg-white shadow-sm hover:shadow-md transition-shadow w-full" data-testid={`review-card-${review.id}`}>
+                  {/* Header: Rating, Date, Actions */}
+                  <div className="flex items-start justify-between mb-3 pb-3 border-b border-gray-100">
+                    {/* Left: Rating */}
+                    <div className="flex flex-col">
+                      <div className="flex items-center gap-0.5 mb-1">
                         {[1, 2, 3, 4, 5].map((rating) => (
                           <Star
                             key={rating}
-                            size={14}
+                            size={16}
                             className={rating <= review.rating ? "text-yellow-400 fill-current" : "text-gray-300"}
                           />
                         ))}
                       </div>
-                      <span className="text-xs font-medium text-foreground" data-testid={`review-rating-${review.id}`}>
+                      <span className="text-sm font-semibold text-gray-900" data-testid={`review-rating-${review.id}`}>
                         {review.rating}/5
                       </span>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <div className="flex items-center space-x-1 text-xs text-gray-500">
-                        <Calendar size={12} className="flex-shrink-0" />
+                    
+                    {/* Right: Date and Actions */}
+                    <div className="flex flex-col items-end gap-2 flex-shrink-0">
+                      <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                        <Calendar size={14} className="flex-shrink-0 text-gray-400" />
                         <span className="whitespace-nowrap" data-testid={`review-date-${review.id}`}>
                           {formatDate(review.createdAt)}
                         </span>
                       </div>
                       {currentUserId && review.userId === currentUserId && (
-                        <div className="flex gap-1 ml-2">
+                        <div className="flex gap-1">
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0 hover:bg-gray-200"
+                            className="h-7 w-7 p-0 hover:bg-gray-100 text-gray-600"
                             onClick={() => handleEditReview(review)}
                             data-testid={`button-edit-review-${review.id}`}
                           >
-                            <Edit size={12} />
+                            <Edit size={14} />
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0 hover:bg-red-100"
+                            className="h-7 w-7 p-0 hover:bg-red-50 text-red-600"
                             onClick={() => setDeletingReviewId(review.id)}
                             data-testid={`button-delete-review-${review.id}`}
                           >
-                            <Trash2 size={12} className="text-red-600" />
+                            <Trash2 size={14} />
                           </Button>
                         </div>
                       )}
                     </div>
                   </div>
                   
+                  {/* Review Comment */}
                   {review.comment && (
-                    <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap break-words leading-relaxed" data-testid={`review-comment-${review.id}`}>
+                    <p className="text-sm text-gray-800 mb-3 whitespace-pre-wrap break-words leading-relaxed" data-testid={`review-comment-${review.id}`}>
                       {review.comment}
                     </p>
                   )}
-                  
-                  {review.anonymous && (
-                    <p className="text-xs text-gray-500 mt-2 italic">Posted anonymously</p>
+
+                  {/* Price, Treatment Type, and Anonymous Badges */}
+                  {(review.price || review.treatmentType || review.anonymous) && (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {review.price && (
+                        <Badge variant="outline" className="text-xs font-medium px-3 py-1 bg-gray-50 border-gray-300 text-gray-700 whitespace-nowrap">
+                          ${parseFloat(review.price).toLocaleString()}
+                        </Badge>
+                      )}
+                      {review.treatmentType && (
+                        <Badge variant="outline" className="text-xs font-medium px-3 py-1 bg-gray-50 border-gray-300 text-gray-700 whitespace-nowrap">
+                          {review.treatmentType}
+                        </Badge>
+                      )}
+                      {review.anonymous && (
+                        <Badge variant="outline" className="text-xs font-medium px-3 py-1 bg-gray-50 border-gray-300 text-gray-500 italic whitespace-nowrap">
+                          Posted anonymously
+                        </Badge>
+                      )}
+                    </div>
                   )}
+
+                  {/* Helpfulness Voting */}
+                  <div className="flex items-center gap-3 pt-3 border-t border-gray-100 flex-wrap">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleToggleHelpful(review.id, true)}
+                      className="h-8 px-3 text-xs font-medium hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-md flex-shrink-0"
+                      disabled={helpfulnessMutation.isPending}
+                      data-testid={`button-helpful-${review.id}`}
+                    >
+                      <ThumbsUp size={16} className="mr-2" />
+                      Helpful
+                    </Button>
+                    {review.helpfulCount !== undefined && review.helpfulCount > 0 && (
+                      <span className="text-xs text-gray-600 font-medium whitespace-nowrap">
+                        {review.helpfulCount} {review.helpfulCount === 1 ? 'person' : 'people'} found this helpful
+                      </span>
+                    )}
+                  </div>
                 </Card>
               ))}
             </div>

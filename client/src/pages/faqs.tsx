@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink, Heart, Users, Building2, Shield } from "lucide-react";
 import { useLocation } from "wouter";
 
 export default function FAQs() {
@@ -145,6 +145,126 @@ export default function FAQs() {
                   </AccordionContent>
                 </AccordionItem>
               </Accordion>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Heart className="h-5 w-5 text-primary" />
+                Resources & Support Organizations
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-6">
+                {/* Fertility Counsellors */}
+                <div>
+                  <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
+                    <Users className="h-4 w-4 text-gray-500" />
+                    Fertility Counsellors
+                  </h3>
+                  <div className="space-y-2 pl-6">
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">
+                        Australian and New Zealand Infertility Counsellors Association (ANZICA)
+                      </p>
+                      <p className="text-gray-600">
+                        A professional association for infertility counsellors that strives to promote a high standard of counselling for individuals affected by infertility issues.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Consumer Organisations */}
+                <div>
+                  <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
+                    <Users className="h-4 w-4 text-gray-500" />
+                    Consumer Organisations
+                  </h3>
+                  <div className="space-y-3 pl-6">
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Your Fertility</p>
+                      <p className="text-gray-600 mb-2">
+                        A website providing information about fertility options funded by the Australian Government Department of Health and the Victorian Government Department of Health and Human Services.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Healthy Male</p>
+                      <p className="text-gray-600 mb-2">
+                        A national organisation that provides easy access to the latest scientific and medical research on male reproductive and sexual health.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Fertility Matters</p>
+                      <p className="text-gray-600 mb-2">
+                        A national campaign developed by a group of "IVF-lings" (the first generation of ART-conceived babies, now adults) that aims to raise awareness and education of fertility, particularly in schools and with young people.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Surrogacy Australia</p>
+                      <p className="text-gray-600 mb-2">
+                        A national organisation that aims to enhance the understanding of, and access to, best practice surrogacy arrangements through education, support and advocacy.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Rainbow Families</p>
+                      <p className="text-gray-600 mb-2">
+                        A charity that has a mission to support, celebrate, empower and advocate for Rainbow Families at every stage of their lives.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">Raising Children Network – the Australian Parenting website</p>
+                      <p className="text-gray-600 mb-2">
+                        A website that has links to national, state and territory support services and resources for LGBTIQ+ parents, their children and their family and friends.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Professional Bodies */}
+                <div>
+                  <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-gray-500" />
+                    Professional Bodies
+                  </h3>
+                  <div className="space-y-3 pl-6">
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">
+                        Fertility Society of Australia and New Zealand
+                      </p>
+                      <p className="text-gray-600 mb-2">
+                        The peak professional body representing scientists, doctors, researchers, nurses, consumers and counsellors in reproductive medicine in Australia & New Zealand.
+                      </p>
+                    </div>
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">
+                        Australian and New Zealand Assisted Reproduction Database (ANZARD)
+                      </p>
+                      <p className="text-gray-600 mb-2">
+                        A Clinical Quality Registry comprising information on all assisted reproductive technology (ART) treatment cycles performed in Australian and New Zealand fertility clinics. The ANZARD Annual Report is published each year and is available on the National Perinatal Epidemiology and Statistics Unit's website.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* State Government Authorities */}
+                <div>
+                  <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
+                    <Shield className="h-4 w-4 text-gray-500" />
+                    State Government Authorities
+                  </h3>
+                  <div className="space-y-2 pl-6">
+                    <div className="text-sm">
+                      <p className="font-medium text-gray-900 mb-1">
+                        Western Australia Reproductive Technology Council
+                      </p>
+                      <p className="text-gray-600">
+                        A statutory authority established by the WA Government to provide advice, review the industry Code of Practice, encourage and facilitate research and promote informed public debate on reproductive technologies.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </CardContent>
           </Card>
 

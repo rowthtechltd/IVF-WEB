@@ -54,6 +54,8 @@ export const cycles = pgTable("cycles", {
   clinic: varchar("clinic"),
   doctor: varchar("doctor"),
   notes: text("notes"),
+  shareToken: varchar("share_token"), // Token for public sharing
+  donorConception: boolean("donor_conception").default(false), // Donor conception cycle
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -82,6 +84,25 @@ export const medicationLogs = pgTable("medication_logs", {
   takenAt: timestamp("taken_at"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Medication information (reference data)
+export const medicationInfo = pgTable("medication_info", {
+  id: varchar("id").primaryKey(),
+  name: varchar("name").notNull().unique(),
+  generic: varchar("generic").notNull(),
+  class: varchar("class").notNull(),
+  purpose: text("purpose").notNull(),
+  route: text("route").notNull(),
+  timing: text("timing").notNull(),
+  commonSideEffects: jsonb("common_side_effects").$type<string[]>().notNull().default([]),
+  seriousSideEffects: jsonb("serious_side_effects").$type<string[]>().notNull().default([]),
+  monitoringNotes: text("monitoring_notes"),
+  patientNotes: text("patient_notes"),
+  reference: text("reference"),
+  videoLink: text("video_link"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 // Symptoms tracking
@@ -129,6 +150,21 @@ export const milestones = pgTable("milestones", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Cycle stage templates
+export const cycleStageTemplates = pgTable("cycle_stage_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  cycleType: varchar("cycle_type").notNull(),
+  stage: varchar("stage").notNull(),
+  dayLabel: varchar("day_label").notNull(),
+  dayStart: integer("day_start").notNull(),
+  dayEnd: integer("day_end"),
+  medicalDetails: text("medical_details"),
+  monitoringProcedures: text("monitoring_procedures"),
+  patientInsights: text("patient_insights"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Appointments
 export const appointments = pgTable("appointments", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -151,6 +187,8 @@ export const doctors = pgTable("doctors", {
   clinic: varchar("clinic"),
   location: varchar("location").notNull(),
   address: text("address"),
+  latitude: decimal("latitude", { precision: 10, scale: 7 }),
+  longitude: decimal("longitude", { precision: 10, scale: 7 }),
   phone: varchar("phone"),
   email: varchar("email"),
   website: varchar("website"),
@@ -170,7 +208,19 @@ export const doctorReviews = pgTable("doctor_reviews", {
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   rating: integer("rating").notNull(), // 1-5
   comment: text("comment"),
+  price: decimal("price", { precision: 10, scale: 2 }), // Price paid for treatment/consultation
+  treatmentType: varchar("treatment_type"), // IVF, IUI, FET, Consultation, etc.
   anonymous: boolean("anonymous").default(false),
+  helpfulCount: integer("helpful_count").default(0), // Cached count of helpful votes
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Review helpfulness votes
+export const reviewHelpfulnessVotes = pgTable("review_helpfulness_votes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reviewId: varchar("review_id").notNull().references(() => doctorReviews.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  helpful: boolean("helpful").notNull().default(true), // true = helpful, false = not helpful
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -206,6 +256,16 @@ export const chatMessages = pgTable("chat_messages", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Direct messages between users
+export const directMessages = pgTable("direct_messages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  senderId: varchar("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  receiverId: varchar("receiver_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  read: boolean("read").default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Educational content articles
 export const educationalArticles = pgTable("educational_articles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -229,6 +289,19 @@ export const articleBookmarks = pgTable("article_bookmarks", {
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   articleId: varchar("article_id").notNull().references(() => educationalArticles.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Community articles (external links)
+export const communityArticles = pgTable("community_articles", {
+  id: varchar("id").primaryKey(),
+  title: varchar("title").notNull(),
+  summary: text("summary").notNull(),
+  url: text("url").notNull(),
+  category: varchar("category").notNull(),
+  tags: text("tags").array(),
+  displayOrder: integer("display_order").default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 // Event logging with doctor notes
@@ -325,13 +398,25 @@ export const doctorsRelations = relations(doctors, ({ many }) => ({
   reviews: many(doctorReviews),
 }));
 
-export const doctorReviewsRelations = relations(doctorReviews, ({ one }) => ({
+export const doctorReviewsRelations = relations(doctorReviews, ({ one, many }) => ({
   doctor: one(doctors, {
     fields: [doctorReviews.doctorId],
     references: [doctors.id],
   }),
   user: one(users, {
     fields: [doctorReviews.userId],
+    references: [users.id],
+  }),
+  helpfulnessVotes: many(reviewHelpfulnessVotes),
+}));
+
+export const reviewHelpfulnessVotesRelations = relations(reviewHelpfulnessVotes, ({ one }) => ({
+  review: one(doctorReviews, {
+    fields: [reviewHelpfulnessVotes.reviewId],
+    references: [doctorReviews.id],
+  }),
+  user: one(users, {
+    fields: [reviewHelpfulnessVotes.userId],
     references: [users.id],
   }),
 }));
@@ -416,6 +501,11 @@ export const insertMedicationLogSchema = createInsertSchema(medicationLogs).omit
   createdAt: true,
 });
 
+export const insertMedicationInfoSchema = createInsertSchema(medicationInfo).omit({
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertSymptomSchema = createInsertSchema(symptoms).omit({
   id: true,
   createdAt: true,
@@ -427,6 +517,12 @@ export const insertTestResultSchema = createInsertSchema(testResults).omit({
 });
 
 export const insertMilestoneSchema = createInsertSchema(milestones).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertCycleStageTemplateSchema = createInsertSchema(cycleStageTemplates).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -448,6 +544,12 @@ export const insertDoctorSchema = createInsertSchema(doctors).omit({
 export const insertDoctorReviewSchema = createInsertSchema(doctorReviews).omit({
   id: true,
   createdAt: true,
+  helpfulCount: true, // Auto-calculated
+});
+
+export const insertReviewHelpfulnessVoteSchema = createInsertSchema(reviewHelpfulnessVotes).omit({
+  id: true,
+  createdAt: true,
 });
 
 export const insertForumPostSchema = createInsertSchema(forumPosts).omit({
@@ -463,6 +565,11 @@ export const insertForumCommentSchema = createInsertSchema(forumComments).omit({
 });
 
 export const insertChatMessageSchema = createInsertSchema(chatMessages).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertDirectMessageSchema = createInsertSchema(directMessages).omit({
   id: true,
   createdAt: true,
 });
@@ -493,6 +600,8 @@ export type InsertMedication = z.infer<typeof insertMedicationSchema>;
 export type Medication = typeof medications.$inferSelect;
 export type InsertMedicationLog = z.infer<typeof insertMedicationLogSchema>;
 export type MedicationLog = typeof medicationLogs.$inferSelect;
+export type InsertMedicationInfo = z.infer<typeof insertMedicationInfoSchema>;
+export type MedicationInfo = typeof medicationInfo.$inferSelect;
 export type InsertSymptom = z.infer<typeof insertSymptomSchema>;
 export type Symptom = typeof symptoms.$inferSelect;
 export type InsertTestResult = z.infer<typeof insertTestResultSchema>;
@@ -501,19 +610,29 @@ export type InsertMilestone = z.infer<typeof insertMilestoneSchema>;
 export type Milestone = typeof milestones.$inferSelect;
 export type InsertAppointment = z.infer<typeof insertAppointmentSchema>;
 export type Appointment = typeof appointments.$inferSelect;
+export type InsertCycleStageTemplate = z.infer<typeof insertCycleStageTemplateSchema>;
+export type CycleStageTemplate = typeof cycleStageTemplates.$inferSelect;
 export type InsertDoctor = z.infer<typeof insertDoctorSchema>;
 export type Doctor = typeof doctors.$inferSelect;
 export type InsertDoctorReview = z.infer<typeof insertDoctorReviewSchema>;
 export type DoctorReview = typeof doctorReviews.$inferSelect;
+export type InsertReviewHelpfulnessVote = z.infer<typeof insertReviewHelpfulnessVoteSchema>;
+export type ReviewHelpfulnessVote = typeof reviewHelpfulnessVotes.$inferSelect;
 export type InsertForumPost = z.infer<typeof insertForumPostSchema>;
 export type ForumPost = typeof forumPosts.$inferSelect;
 export type InsertForumComment = z.infer<typeof insertForumCommentSchema>;
 export type ForumComment = typeof forumComments.$inferSelect;
 export type InsertChatMessage = z.infer<typeof insertChatMessageSchema>;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+export type InsertDirectMessage = z.infer<typeof insertDirectMessageSchema>;
+export type DirectMessage = typeof directMessages.$inferSelect;
 export type InsertEducationalArticle = z.infer<typeof insertEducationalArticleSchema>;
 export type EducationalArticle = typeof educationalArticles.$inferSelect;
 export type InsertArticleBookmark = z.infer<typeof insertArticleBookmarkSchema>;
 export type ArticleBookmark = typeof articleBookmarks.$inferSelect;
+
+export const insertCommunityArticleSchema = createInsertSchema(communityArticles);
+export type InsertCommunityArticle = z.infer<typeof insertCommunityArticleSchema>;
+export type CommunityArticle = typeof communityArticles.$inferSelect;
 export type InsertEvent = z.infer<typeof insertEventSchema>;
 export type Event = typeof events.$inferSelect;
