@@ -34,6 +34,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     console.error("[Routes] Error seeding medication info:", error);
   }
 
+  // Seed educational articles on startup
+  try {
+    await storage.ensureEducationalArticlesSeeded();
+    console.log("[Routes] Educational articles seeding check complete");
+  } catch (error) {
+    console.error("[Routes] Error seeding educational articles:", error);
+  }
+
   // Health check endpoint (no auth required)
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", message: "Backend is running" });
@@ -1657,6 +1665,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error deleting event:", error);
       res.status(500).json({ message: "Failed to delete event" });
+    }
+  });
+
+  // Educational Articles routes
+  app.get("/api/educational-articles", async (req: any, res) => {
+    try {
+      const { phase, cycleType, cycleDay, limit, featured } = req.query;
+      
+      const filters: any = {};
+      if (phase) filters.phase = phase;
+      if (cycleType) filters.cycleType = cycleType;
+      if (cycleDay) filters.cycleDay = parseInt(cycleDay as string);
+      if (limit) filters.limit = parseInt(limit as string);
+      if (featured !== undefined) filters.featured = featured === 'true';
+
+      const articles = await storage.getEducationalArticles(filters);
+      res.json(articles);
+    } catch (error) {
+      console.error("Error fetching educational articles:", error);
+      res.status(500).json({ message: "Failed to fetch educational articles" });
+    }
+  });
+
+  app.get("/api/educational-articles/:slug", async (req: any, res) => {
+    try {
+      const { slug } = req.params;
+      const article = await storage.getEducationalArticleBySlug(slug);
+      
+      if (!article) {
+        return res.status(404).json({ message: "Article not found" });
+      }
+      
+      res.json(article);
+    } catch (error) {
+      console.error("Error fetching educational article:", error);
+      res.status(500).json({ message: "Failed to fetch educational article" });
     }
   });
 

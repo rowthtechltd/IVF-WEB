@@ -1,0 +1,26 @@
+name: BLOOM-IVF-HEALTHCARE CI
+
+on:
+  push:
+    branches: [ "main"]
+
+jobs:
+
+  build:
+
+    runs-on: self-hosted
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # Copy the pre-existing .env file from the backup location to the project directory
+    - name: Copy .env file from backup
+      run: |
+        cp /var/www/env/.env.bloom /var/www/bloom-runner/_work/BLOOM-IVF/BLOOM-IVF/.env
+        echo ".env file copied from backup."
+
+    - name: Set execute permission
+      run: docker-compose -f docker-compose.yml up -d --build
+
+    - name: Remove build cache
+      run: docker system prune -a -f
