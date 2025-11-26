@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -71,6 +71,75 @@ const EmptySummaryState = ({ message }: { message: string }) => (
   <div className="p-4 text-sm text-muted-foreground border border-dashed rounded-lg">{message}</div>
 );
 
+type ReminderItem = {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  date: Date;
+  type: "event" | "appointment";
+  location?: string | null;
+};
+
+const formatReminderDateTime = (date: Date) => {
+  const datePart = date.toLocaleDateString("en-AU", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  const hasSpecificTime = date.getHours() !== 0 || date.getMinutes() !== 0;
+  const timePart = hasSpecificTime
+    ? date.toLocaleTimeString("en-AU", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "All day";
+  return `${datePart} • ${timePart}`;
+};
+
+const getReminderStatusMeta = (date: Date) => {
+  const diffMs = date.getTime() - Date.now();
+  const diffHours = diffMs / (1000 * 60 * 60);
+
+  if (diffMs < -60 * 60 * 1000) {
+    return { label: "Past", className: "bg-muted text-muted-foreground border-border" };
+  }
+  if (diffMs < 0) {
+    return { label: "Now", className: "bg-amber-100 text-amber-800 border-amber-200" };
+  }
+  if (diffHours < 1) {
+    return { label: "Soon", className: "bg-amber-100 text-amber-800 border-amber-200" };
+  }
+  if (diffHours < 24) {
+    return { label: "Today", className: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+  }
+  if (diffHours < 24 * 3) {
+    return { label: "This Week", className: "bg-sky-100 text-sky-800 border-sky-200" };
+  }
+  return { label: "Scheduled", className: "bg-muted text-muted-foreground border-border" };
+};
+
+const getEventSubtitle = (event: Event) => {
+  if (event.personalNotes) return event.personalNotes;
+  const labels: Record<string, string> = {
+    test_result: "Lab or bloodwork reminder",
+    procedure: "Clinic procedure",
+    medication: "Medication reminder",
+    general_note: "Personal reminder",
+  };
+  return labels[event.eventType as keyof typeof labels] || "Cycle reminder";
+};
+
+const toReminderDate = (value: string | Date | null | undefined, time?: string | null) => {
+  if (!value) return null;
+  const parsed = typeof value === "string" || typeof value === "number" ? new Date(value) : new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  if (time) {
+    const [hours, minutes] = time.split(":");
+    parsed.setHours(Number(hours) || 0, Number(minutes) || 0, 0, 0);
+  }
+  return parsed;
+};
+
 export default function Tracking() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -138,19 +207,208 @@ export default function Tracking() {
   const [eventLocation, setEventLocation] = useState("");
   const [eventNotes, setEventNotes] = useState("");
   const [eventType, setEventType] = useState("general_note");
+  const [showQuickEventDialog, setShowQuickEventDialog] = useState(false);
+  const [quickEventType, setQuickEventType] = useState("doctor_visit");
+  const [quickEventTitle, setQuickEventTitle] = useState("");
+  const [quickEventNotes, setQuickEventNotes] = useState("");
+  const [quickEventLocation, setQuickEventLocation] = useState("");
+  const [quickEventDate, setQuickEventDate] = useState<Date>(new Date());
+  const [quickEventTime, setQuickEventTime] = useState("");
   const [summaryCycle, setSummaryCycle] = useState<Cycle | null>(null);
   const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "csv" | null>(null);
-  
-  // Load cycle-specific milestones from JSON
-  const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
-  const [selectedMilestoneDetails, setSelectedMilestoneDetails] = useState<any>(null);
-  const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
-  
-  const [location] = useLocation();
 
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
+  
+  // Load cycle-specific milestones from JSON
+  const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
+  const [selectedMilestoneDetails, setSelectedMilestoneDetails] = useState<any>(null);
+  const handleViewMilestoneDetails = async (milestone: any) => {
+    if (!activeCycle?.type) {
+      toast({
+        title: "Cycle data unavailable",
+        description: "Start a cycle first to view milestone guidance.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      const details = await getMilestoneByName(activeCycle.type, milestone.title);
+      if (details) {
+        setSelectedMilestoneDetails(details);
+        return;
+      }
+
+      if (milestone.notes) {
+        setSelectedMilestoneDetails({
+          name: milestone.title,
+          medicalDetails: milestone.notes,
+          patientInsights: milestone.notes,
+          tips: [],
+        });
+        return;
+      }
+
+      toast({
+        title: "Details coming soon",
+        description: "We're still preparing guidance for this milestone.",
+      });
+    } catch (error) {
+      console.error("Failed to load milestone details", error);
+      toast({
+        title: "Unable to load details",
+        description: "Please try again in a moment.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleQuickEventSchedule = ({
+    title,
+    type = "general_note",
+    notes = "",
+    location = "",
+  }: {
+    title: string;
+    type?: string;
+    notes?: string;
+    location?: string;
+  }) => {
+    setQuickEventType(type);
+    setQuickEventTitle(title);
+    setQuickEventNotes(notes);
+    setQuickEventLocation(location);
+    setQuickEventDate(new Date());
+    setQuickEventTime("");
+    setShowQuickEventDialog(true);
+  };
+
+  const handleViewAllMedications = () => {
+    setActiveTab("meds");
+  };
+
+  const handleViewAllEvents = () => {
+    setActiveTab("events");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const createEventRecord = useCallback(
+    async ({
+      title,
+      eventType,
+      date,
+      time,
+      location,
+      notes,
+    }: {
+      title: string;
+      eventType: string;
+      date: Date;
+      time: string;
+      location?: string;
+      notes?: string;
+    }) => {
+      if (!activeCycle) {
+        toast({
+          title: "No active cycle",
+          description: "Please start a cycle before adding events.",
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      if (!title || !date || !time) {
+        toast({
+          title: "Required fields",
+          description: "Please fill in the event title, date, and time.",
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      try {
+        const eventData = {
+          eventType,
+          title,
+          date: date.toISOString().split("T")[0],
+          time,
+          location: location || null,
+          personalNotes: notes || null,
+          cycleId: activeCycle.id,
+        };
+
+        await apiRequest("POST", "/api/events", eventData);
+
+        if (eventType === "doctor_visit") {
+          try {
+            const appointmentDateTime = new Date(date);
+            const [hours, minutes] = time.split(":");
+            appointmentDateTime.setHours(Number(hours) || 0, Number(minutes) || 0, 0, 0);
+
+            await apiRequest("POST", "/api/appointments", {
+              cycleId: activeCycle.id,
+              type: "doctor_visit",
+              title,
+              date: appointmentDateTime.toISOString(),
+              location: location || null,
+              doctorName: activeCycle.doctor || null,
+              notes: notes || null,
+            });
+            queryClient.invalidateQueries({ queryKey: ["/api/appointments/upcoming"] });
+          } catch (appointmentError) {
+            console.error("Error creating appointment reminder:", appointmentError);
+          }
+        }
+
+        queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle.id, "events"] });
+
+        toast({
+          title: eventType === "doctor_visit" ? "Appointment saved" : "Event saved",
+          description:
+            eventType === "doctor_visit"
+              ? "Appointment added to your dashboard reminders."
+              : "Your event has been saved successfully.",
+        });
+
+        return true;
+      } catch (error) {
+        console.error("Error saving event:", error);
+        toast({
+          title: "Error",
+          description: "Failed to save event. Please try again.",
+          variant: "destructive",
+        });
+        return false;
+      }
+    },
+    [activeCycle, queryClient, toast],
+  );
+
+  const handleSubmitQuickEvent = async () => {
+    const success = await createEventRecord({
+      title: quickEventTitle,
+      eventType: quickEventType,
+      date: quickEventDate,
+      time: quickEventTime,
+      location: quickEventLocation,
+      notes: quickEventNotes,
+    });
+
+    if (success) {
+      setShowQuickEventDialog(false);
+      setQuickEventTitle("");
+      setQuickEventNotes("");
+      setQuickEventLocation("");
+      setQuickEventTime("");
+    }
+  };
+  const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
+  
+  const [location] = useLocation();
 
   const { data: allCycles = [] } = useQuery<Cycle[]>({
     queryKey: ["/api/cycles"],
@@ -250,7 +508,11 @@ export default function Tracking() {
     enabled: !!activeCycle,
   });
 
-  const { data: events = [] } = useQuery<any[]>({
+  const { data: upcomingAppointments = [] } = useQuery<Appointment[]>({
+    queryKey: ["/api/appointments/upcoming"],
+  });
+
+  const { data: events = [] } = useQuery<Event[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "events"] : [],
     enabled: !!activeCycle,
   });
@@ -325,6 +587,44 @@ export default function Tracking() {
   });
   
   console.log(`[Today's Meds] Total medications: ${medications.length}, Today's medications: ${todaysMedications.length}`);
+
+  const upcomingReminderItems = useMemo<ReminderItem[]>(() => {
+    const reminders: ReminderItem[] = [];
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    (events || [])
+      .filter((event) => event.eventType !== "doctor_visit")
+      .forEach((event) => {
+        const reminderDate = toReminderDate(event.date, event.time);
+        if (!reminderDate || reminderDate < startOfToday) return;
+
+        reminders.push({
+          id: `event-${event.id}`,
+          title: event.title,
+          subtitle: getEventSubtitle(event),
+          date: reminderDate,
+          type: "event",
+          location: event.location,
+        });
+      });
+
+    (upcomingAppointments || []).forEach((appointment) => {
+      const reminderDate = appointment.date ? new Date(appointment.date) : null;
+      if (!reminderDate || Number.isNaN(reminderDate.getTime()) || reminderDate < startOfToday) return;
+
+      reminders.push({
+        id: `appointment-${appointment.id}`,
+        title: appointment.title || "Clinic appointment",
+        subtitle: appointment.doctorName || appointment.location || "Scheduled visit",
+        date: reminderDate,
+        type: "appointment",
+        location: appointment.location,
+      });
+    });
+
+    return reminders.sort((a, b) => a.date.getTime() - b.date.getTime());
+  }, [events, upcomingAppointments]);
 
   const { data: milestones = [] } = useQuery<any[]>({
     queryKey: ["/api/cycles", activeCycle?.id, "milestones"],
@@ -1703,6 +2003,121 @@ export default function Tracking() {
                   </DialogContent>
                 </Dialog>
 
+                {/* Quick Event Dialog */}
+                <Dialog open={showQuickEventDialog} onOpenChange={setShowQuickEventDialog}>
+                  <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                      <DialogTitle className="text-lg font-semibold text-foreground">
+                        Schedule Reminder
+                      </DialogTitle>
+                      <DialogDescription>
+                        Create a quick appointment or monitoring reminder without leaving this view.
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 py-2">
+                      <div>
+                        <Label className="text-sm font-medium text-foreground">Reminder Type</Label>
+                        <Select value={quickEventType} onValueChange={setQuickEventType}>
+                          <SelectTrigger className="mt-1">
+                            <SelectValue placeholder="Select reminder type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
+                            <SelectItem value="test_result">Lab or monitoring</SelectItem>
+                            <SelectItem value="procedure">Procedure</SelectItem>
+                            <SelectItem value="medication">Medication reminder</SelectItem>
+                            <SelectItem value="general_note">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div>
+                        <Label className="text-sm font-medium text-foreground">Title</Label>
+                        <Input
+                          value={quickEventTitle}
+                          onChange={(e) => setQuickEventTitle(e.target.value)}
+                          placeholder="e.g., Clinic visit, Blood test"
+                          className="mt-1"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-sm font-medium text-foreground">Date</Label>
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <Button
+                                variant="outline"
+                                className="w-full mt-1 justify-start text-left font-normal"
+                              >
+                                <CalendarIcon className="mr-2 h-4 w-4" />
+                                {quickEventDate ? quickEventDate.toLocaleDateString("en-AU") : "Pick a date"}
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                              <Calendar
+                                mode="single"
+                                selected={quickEventDate}
+                                onSelect={(date) => date && setQuickEventDate(date)}
+                                initialFocus
+                                weekStartsOn={1}
+                              />
+                            </PopoverContent>
+                          </Popover>
+                        </div>
+                        <div>
+                          <Label className="text-sm font-medium text-foreground">Time</Label>
+                          <Input
+                            type="time"
+                            value={quickEventTime}
+                            onChange={(e) => setQuickEventTime(e.target.value)}
+                            className="mt-1"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label className="text-sm font-medium text-foreground">Location (optional)</Label>
+                        <Input
+                          value={quickEventLocation}
+                          onChange={(e) => setQuickEventLocation(e.target.value)}
+                          placeholder="Clinic name, hospital, lab"
+                          className="mt-1"
+                        />
+                      </div>
+
+                      <div>
+                        <Label className="text-sm font-medium text-foreground">Notes (optional)</Label>
+                        <Textarea
+                          value={quickEventNotes}
+                          onChange={(e) => setQuickEventNotes(e.target.value)}
+                          rows={3}
+                          placeholder="Any prep instructions or reminders"
+                          className="mt-1"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2 pt-2">
+                      <Button
+                        className="flex-1"
+                        disabled={!quickEventTitle || !quickEventTime}
+                        onClick={handleSubmitQuickEvent}
+                      >
+                        Save reminder
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => setShowQuickEventDialog(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+
                 <Dialog open={!!summaryCycle} onOpenChange={(open) => {
                   if (!open) {
                     handleCloseSummary();
@@ -2217,21 +2632,30 @@ export default function Tracking() {
 
                   <div className="space-y-4">
                     {/* Cycle Start - Always completed */}
-                    <div className="flex items-center space-x-3 p-3 border border-border rounded-xl">
-                      <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
-                        <CheckCircle2 className="text-primary-foreground" size={16} />
-                      </div>
-                      <div className="flex-1">
-                        <h4 className="font-medium text-foreground" data-testid="milestone-cycle-start">
+                    <div className="p-4 border border-border rounded-xl hover:bg-muted/30 transition-colors">
+                      <div className="space-y-1">
+                        <h4
+                          className="font-medium text-foreground"
+                          data-testid="milestone-cycle-start"
+                        >
                           Cycle Started
                         </h4>
                         <p className="text-sm text-muted-foreground">
-                          {new Date(activeCycle.startDate).toLocaleDateString('en-AU')}
+                          {new Date(activeCycle.startDate).toLocaleDateString("en-AU")}
                         </p>
                       </div>
-                      <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
-                        Completed
-                      </Badge>
+
+                      <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground">
+                            <CheckCircle2 size={16} />
+                          </div>
+                          <span className="font-medium text-primary">Completed</span>
+                        </div>
+                        <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
+                          Completed
+                        </Badge>
+                      </div>
                     </div>
 
                     {/* Show actual saved milestones */}
@@ -2254,9 +2678,9 @@ export default function Tracking() {
                       };
                       
                       return (
-                        <div 
-                          key={milestone.id} 
-                          className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                        <div
+                          key={milestone.id}
+                          className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors flex flex-col gap-3"
                           onClick={() => {
                             setEditingMilestone(milestone);
                             setEditMilestoneStatus(displayStatus);
@@ -2265,46 +2689,62 @@ export default function Tracking() {
                             setShowEditDialog(true);
                           }}
                         >
-                          <div className={`w-8 h-8 ${getStatusColor(displayStatus)} rounded-full flex items-center justify-center`}>
-                            {getStatusIcon(displayStatus)}
-                          </div>
-                          <div className="flex-1">
-                            <h4 className="font-medium text-foreground" data-testid={`milestone-${milestone.id}`}>
+                          <div className="space-y-1">
+                            <h4
+                              className="font-medium text-foreground"
+                              data-testid={`milestone-${milestone.id}`}
+                            >
                               {milestone.title}
                             </h4>
-                            <p className="text-sm text-muted-foreground">
+                            <p className="text-sm text-muted-foreground leading-relaxed">
                               {displayStatus !== "pending" ? (
                                 <>
-                                  {new Date(milestone.date).toLocaleDateString('en-AU')}
+                                  {new Date(milestone.date).toLocaleDateString("en-AU")}
                                   {milestone.notes && " • " + milestone.notes}
                                 </>
                               ) : (
-                                getPredictiveText(milestone.title, activeCycle.type, activeCycle.startDate) + (milestone.notes ? " • " + milestone.notes : "")
+                                getPredictiveText(
+                                  milestone.title,
+                                  activeCycle.type,
+                                  activeCycle.startDate
+                                ) + (milestone.notes ? " • " + milestone.notes : "")
                               )}
                             </p>
-                            {/* Add info button to show milestone details */}
-                            <div className="mt-2 flex items-center space-x-2">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-6 px-2 text-xs"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const loadMilestoneDetails = async () => {
-                                    const details = await getMilestoneByName(activeCycle.type, milestone.title);
-                                    setSelectedMilestoneDetails(details);
-                                  };
-                                  loadMilestoneDetails();
-                                }}
-                              >
-                                <Info size={12} className="mr-1" />
-                                Details
-                              </Button>
-                            </div>
                           </div>
-                          <Badge variant="outline" className={getBadgeStyles(displayStatus)}>
-                            {statusLabels[displayStatus as keyof typeof statusLabels] || "Pending"}
-                          </Badge>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-6 px-2 text-xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleViewMilestoneDetails(milestone);
+                              }}
+                            >
+                              <Info size={12} className="mr-1" />
+                              Details
+                            </Button>
+                          </div>
+
+                          <div className="pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <div
+                                className={`w-8 h-8 ${getStatusColor(
+                                  displayStatus
+                                )} rounded-full flex items-center justify-center`}
+                              >
+                                {getStatusIcon(displayStatus)}
+                              </div>
+                              <span className="font-medium">
+                                {statusLabels[displayStatus as keyof typeof statusLabels] ||
+                                  "Pending"}
+                              </span>
+                            </div>
+                            <Badge variant="outline" className={getBadgeStyles(displayStatus)}>
+                              {statusLabels[displayStatus as keyof typeof statusLabels] || "Pending"}
+                            </Badge>
+                          </div>
                         </div>
                       );
                     })}
@@ -2313,12 +2753,11 @@ export default function Tracking() {
                     {activeCycle.type === 'ivf-fresh' && (
                       <>
                         {!milestones.some(m => m.type === 'stimulation-start') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('stimulation-start', 'Ovarian Stimulation')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('stimulation-start', 'Ovarian Stimulation')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-stimulation">
                                 Ovarian Stimulation
                               </h4>
@@ -2326,19 +2765,26 @@ export default function Tracking() {
                                 {getPredictiveText('stimulation-start', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
 
                         {!milestones.some(m => m.type === 'egg-collection') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('egg-collection', 'Egg Collection')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('egg-collection', 'Egg Collection')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-egg-collection">
                                 Egg Collection
                               </h4>
@@ -2346,19 +2792,26 @@ export default function Tracking() {
                                 {getPredictiveText('egg-collection', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
 
                         {!milestones.some(m => m.type === 'embryo-transfer') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('embryo-transfer', 'Embryo Transfer')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('embryo-transfer', 'Embryo Transfer')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-embryo-transfer">
                                 Embryo Transfer
                               </h4>
@@ -2366,9 +2819,17 @@ export default function Tracking() {
                                 {getPredictiveText('embryo-transfer', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
                       </>
@@ -2377,12 +2838,11 @@ export default function Tracking() {
                     {activeCycle.type === 'ivf-frozen' && (
                       <>
                         {!milestones.some(m => m.type === 'lining-prep') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('lining-prep', 'Lining Preparation')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('lining-prep', 'Lining Preparation')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-lining-prep">
                                 Lining Preparation
                               </h4>
@@ -2390,19 +2850,26 @@ export default function Tracking() {
                                 {getPredictiveText('lining-prep', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
 
                         {!milestones.some(m => m.type === 'frozen-transfer') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('frozen-transfer', 'Frozen Embryo Transfer')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('frozen-transfer', 'Frozen Embryo Transfer')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-frozen-transfer">
                                 Frozen Embryo Transfer
                               </h4>
@@ -2410,9 +2877,17 @@ export default function Tracking() {
                                 {getPredictiveText('frozen-transfer', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
                       </>
@@ -2421,12 +2896,11 @@ export default function Tracking() {
                     {activeCycle.type === 'iui' && (
                       <>
                         {!milestones.some(m => m.type === 'iui-procedure') && (
-                          <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                               onClick={() => handleEditPendingMilestone('iui-procedure', 'IUI Procedure')}>
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <div className="flex-1">
+                          <div
+                            className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                            onClick={() => handleEditPendingMilestone('iui-procedure', 'IUI Procedure')}
+                          >
+                            <div className="space-y-1">
                               <h4 className="font-medium text-foreground" data-testid="milestone-iui-procedure">
                                 IUI Procedure
                               </h4>
@@ -2434,9 +2908,17 @@ export default function Tracking() {
                                 {getPredictiveText('iui-procedure', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                  {getStatusIcon("pending")}
+                                </div>
+                                <span className="font-medium">Pending</span>
+                              </div>
+                              <Badge variant="outline" className={getBadgeStyles("pending")}>
+                                Pending
+                              </Badge>
+                            </div>
                           </div>
                         )}
                       </>
@@ -2444,12 +2926,11 @@ export default function Tracking() {
 
                     {/* Beta Test - Common to all cycle types */}
                     {!milestones.some(m => m.type === 'beta-test') && (
-                      <div className="flex items-center space-x-3 p-3 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
-                           onClick={() => handleEditPendingMilestone('beta-test', 'Beta Test')}>
-                        <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                          {getStatusIcon("pending")}
-                        </div>
-                        <div className="flex-1">
+                      <div
+                        className="p-4 border border-border rounded-xl cursor-pointer hover:bg-muted/30 transition-colors"
+                        onClick={() => handleEditPendingMilestone('beta-test', 'Beta Test')}
+                      >
+                        <div className="space-y-1">
                           <h4 className="font-medium text-foreground" data-testid="milestone-beta-test">
                             Beta Test
                           </h4>
@@ -2457,100 +2938,113 @@ export default function Tracking() {
                             {getPredictiveText('beta-test', activeCycle.type, activeCycle.startDate)}
                           </p>
                         </div>
-                        <Badge variant="outline" className="text-muted-foreground cursor-pointer hover:bg-muted">
-                          Pending
-                        </Badge>
+                        <div className="mt-4 pt-3 border-t border-dashed border-border flex items-center justify-between flex-wrap gap-3">
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                              {getStatusIcon("pending")}
+                            </div>
+                            <span className="font-medium">Pending</span>
+                          </div>
+                          <Badge variant="outline" className="text-muted-foreground cursor-pointer hover:bg-muted">
+                            Pending
+                          </Badge>
+                        </div>
                       </div>
                     )}
                   </div>
                 </Card>
 
-                {/* Upcoming Events */}
+                {/* Upcoming Reminders */}
                 <Card className="rounded-2xl p-6 shadow-sm">
-                  <div className="flex items-center space-x-3 mb-4">
-                    <CalendarIcon className="text-primary" size={20} />
-                    <h3 className="font-semibold text-foreground" data-testid="upcoming-events-title">
-                      Upcoming Events
-                    </h3>
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center space-x-3">
+                      <CalendarIcon className="text-primary" size={20} />
+                      <h3 className="font-semibold text-foreground" data-testid="upcoming-events-title">
+                        Upcoming Reminders
+                      </h3>
+                    </div>
+                    <Button variant="ghost" size="sm" className="text-xs" onClick={handleViewAllEvents}>
+                      View all
+                    </Button>
                   </div>
 
                   <div className="space-y-3">
-                    {activeCycle.type === 'ivf-fresh' && (
-                      <>
-                        <div className="flex items-center justify-between p-3 border border-border rounded-xl">
-                          <div>
-                            <h4 className="font-medium text-foreground text-sm" data-testid="event-monitoring">
-                              Monitoring Scan
-                            </h4>
-                            <p className="text-xs text-muted-foreground">
-                              Every 2-3 days during stimulation • Days {Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 2}-{Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 12}
-                            </p>
+                    {upcomingReminderItems.length > 0 ? (
+                      upcomingReminderItems.slice(0, 3).map((reminder) => {
+                        const statusMeta = getReminderStatusMeta(reminder.date);
+                        return (
+                          <div
+                            key={reminder.id}
+                            className="flex items-start justify-between gap-3 p-3 border border-border rounded-xl"
+                          >
+                            <div>
+                              <h4 className="font-medium text-foreground text-sm">
+                                {reminder.title}
+                              </h4>
+                              {reminder.subtitle && (
+                                <p className="text-xs text-muted-foreground">
+                                  {reminder.subtitle}
+                                </p>
+                              )}
+                              <p className="text-xs text-muted-foreground/80 mt-1">
+                                {formatReminderDateTime(reminder.date)}
+                                {reminder.location ? ` • ${reminder.location}` : ""}
+                              </p>
+                            </div>
+                            <Badge
+                              variant="outline"
+                              className={`text-xs ${statusMeta.className}`}
+                            >
+                              {statusMeta.label}
+                            </Badge>
                           </div>
-                          <Badge variant="outline" className="text-xs">
-                            {Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) <= 12 ? 'Active' : 'Completed'}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center justify-between p-3 border border-border rounded-xl">
-                          <div>
-                            <h4 className="font-medium text-foreground text-sm" data-testid="event-trigger-shot">
-                              Trigger Shot
-                            </h4>
-                            <p className="text-xs text-muted-foreground">
-                              Expected around day 12-14 • {new Date(new Date(activeCycle.startDate).getTime() + 12 * 24 * 60 * 60 * 1000).toLocaleDateString('en-AU')}
-                            </p>
-                          </div>
-                          <Badge variant="outline" className="text-xs">
-                            {milestones.some(m => m.type === 'trigger-shot') ? 'Completed' : 'Upcoming'}
-                          </Badge>
-                        </div>
-                      </>
-                    )}
-
-                    {activeCycle.type === 'ivf-frozen' && (
-                      <>
-                        <div className="flex items-center justify-between p-3 border border-border rounded-xl">
-                          <div>
-                            <h4 className="font-medium text-foreground text-sm" data-testid="event-lining-check">
-                              Lining Check
-                            </h4>
-                            <p className="text-xs text-muted-foreground">
-                              Monitor endometrial thickness
-                            </p>
-                          </div>
-                          <Badge variant="outline" className="text-xs">
-                            Upcoming
-                          </Badge>
-                        </div>
-                      </>
-                    )}
-
-                    {activeCycle.type === 'iui' && (
-                      <div className="flex items-center justify-between p-3 border border-border rounded-xl">
-                        <div>
-                          <h4 className="font-medium text-foreground text-sm" data-testid="event-ovulation-monitoring">
-                            Ovulation Monitoring
-                          </h4>
-                          <p className="text-xs text-muted-foreground">
-                            Track follicle development
-                          </p>
-                        </div>
-                        <Badge variant="outline" className="text-xs">
-                          Ongoing
-                        </Badge>
+                        );
+                      })
+                    ) : (
+                      <div className="text-center py-6 text-sm text-muted-foreground">
+                        No reminders scheduled yet. Add clinic visits or monitoring tasks to stay on track.
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between p-3 border border-border rounded-xl">
-                      <div>
-                        <h4 className="font-medium text-foreground text-sm" data-testid="event-next-appointment">
-                          Next Appointment
-                        </h4>
-                        <p className="text-xs text-muted-foreground">
-                          Schedule your next clinic visit
-                        </p>
-                      </div>
-                      <Button variant="outline" size="sm" className="text-xs" data-testid="button-schedule-appointment">
-                        Schedule
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full text-xs"
+                        onClick={() =>
+                          handleQuickEventSchedule({
+                            title: "Clinic appointment",
+                            type: "doctor_visit",
+                            notes: "Schedule your next clinic visit",
+                          })
+                        }
+                      >
+                        Schedule visit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full text-xs"
+                        onClick={() =>
+                          handleQuickEventSchedule({
+                            title: activeCycle?.type === "ivf-frozen" ? "Lining Check" : "Monitoring Scan",
+                            type: "test_result",
+                            notes:
+                              activeCycle?.type === "ivf-frozen"
+                                ? "Monitor endometrial thickness"
+                                : "Track follicle development",
+                          })
+                        }
+                      >
+                        Add monitoring
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="w-full text-xs"
+                        onClick={handleViewAllEvents}
+                      >
+                        Open calendar
                       </Button>
                     </div>
                   </div>
@@ -2565,7 +3059,12 @@ export default function Tracking() {
                         Active Medications
                       </h3>
                     </div>
-                    <Button variant="outline" size="sm" data-testid="button-view-all-meds">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="button-view-all-meds"
+                      onClick={handleViewAllMedications}
+                    >
                       View All
                     </Button>
                   </div>
@@ -4457,73 +4956,21 @@ export default function Tracking() {
                     </div>
 
                     <div className="flex space-x-2">
-                      <Button 
-                        className="flex-1" 
+                      <Button
+                        className="flex-1"
                         data-testid="button-save-event"
                         disabled={!eventTitle || !eventDate || !eventTime}
                         onClick={async () => {
-                          if (!activeCycle) {
-                            toast({
-                              title: "No active cycle",
-                              description: "Please start a cycle before adding events.",
-                              variant: "destructive",
-                            });
-                            return;
-                          }
+                          const success = await createEventRecord({
+                            title: eventTitle,
+                            eventType,
+                            date: eventDate,
+                            time: eventTime,
+                            location: eventLocation,
+                            notes: eventNotes,
+                          });
 
-                          if (!eventTitle || !eventDate || !eventTime) {
-                            toast({
-                              title: "Required fields",
-                              description: "Please fill in event title, date, and time.",
-                              variant: "destructive",
-                            });
-                            return;
-                          }
-
-                          try {
-                            const eventData = {
-                              eventType,
-                              title: eventTitle,
-                              date: eventDate.toISOString().split('T')[0],
-                              time: eventTime,
-                              location: eventLocation || null,
-                              personalNotes: eventNotes || null,
-                              cycleId: activeCycle.id,
-                            };
-
-                            await apiRequest("POST", "/api/events", eventData);
-
-                            if (eventType === "doctor_visit") {
-                              try {
-                                const appointmentDateTime = new Date(eventDate);
-                                const [hours, minutes] = eventTime.split(":");
-                                appointmentDateTime.setHours(Number(hours), Number(minutes), 0, 0);
-                                
-                                await apiRequest("POST", "/api/appointments", {
-                                  cycleId: activeCycle.id,
-                                  type: "doctor_visit",
-                                  title: eventTitle,
-                                  date: appointmentDateTime.toISOString(),
-                                  location: eventLocation || null,
-                                  doctorName: activeCycle.doctor || null,
-                                  notes: eventNotes || null,
-                                });
-                                queryClient.invalidateQueries({ queryKey: ["/api/appointments/upcoming"] });
-                              } catch (appointmentError) {
-                                console.error("Error creating appointment reminder:", appointmentError);
-                              }
-                            }
-                            
-                            queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle.id, "events"] });
-                            
-                            toast({
-                              title: "Event saved",
-                              description: eventType === "doctor_visit"
-                                ? "Appointment saved and added to your dashboard reminders."
-                                : "Your event has been saved successfully.",
-                            });
-
-                            // Reset form
+                          if (success) {
                             setShowAddEvent(false);
                             setEventType("general_note");
                             setEventTitle("");
@@ -4531,13 +4978,6 @@ export default function Tracking() {
                             setEventTime("");
                             setEventLocation("");
                             setEventNotes("");
-                          } catch (error) {
-                            console.error("Error saving event:", error);
-                            toast({
-                              title: "Error",
-                              description: "Failed to save event. Please try again.",
-                              variant: "destructive",
-                            });
                           }
                         }}
                       >

@@ -17,6 +17,7 @@ import {
   directMessages,
   events,
   communityArticles,
+  educationalArticles,
   type User,
   type UpsertUser,
   type Cycle,
@@ -54,12 +55,15 @@ import {
   type Event,
   type InsertEvent,
   type CycleStageTemplate,
+  type EducationalArticle,
+  type InsertEducationalArticle,
 } from "@shared/schema";
 import { cycleStageTemplates } from "@shared/schema";
 import { db, ensureDbInitialized } from "./db";
 import { eq, desc, asc, and, avg, count, sql, like, or, inArray } from "drizzle-orm";
 import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
 import { MEDICATION_INFO_SEED } from "./medicationInfoData";
+import { EDUCATIONAL_CONTENT_SEED } from "./educationalContentData";
 
 export interface CycleTemplateMilestone {
   name: string;
@@ -214,6 +218,7 @@ export interface IStorage {
   // Community articles operations
   getCommunityArticles(): Promise<CommunityArticle[]>;
   ensureCommunityArticlesSeeded(): Promise<void>;
+  ensureEducationalArticlesSeeded(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2057,6 +2062,150 @@ export class DatabaseStorage implements IStorage {
         }
         console.log(`[Storage] Community articles already seeded`);
       }
+    }
+  }
+
+  // Educational Articles methods
+  async getEducationalArticles(filters?: {
+    phase?: string;
+    cycleType?: string;
+    cycleDay?: number;
+    limit?: number;
+    featured?: boolean;
+  }): Promise<EducationalArticle[]> {
+    await ensureDbInitialized();
+
+    const conditions: any[] = [];
+
+    if (filters?.featured !== undefined) {
+      conditions.push(eq(educationalArticles.featured, filters.featured));
+    }
+
+    let query = db.select().from(educationalArticles);
+
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions)) as any;
+    }
+
+    // Order by featured first, then by created date
+    query = query.orderBy(
+      desc(educationalArticles.featured),
+      desc(educationalArticles.createdAt)
+    ) as any;
+
+    let articles = await query;
+
+    // Filter by phase and cycleType in JavaScript (since array contains is complex in Drizzle)
+    if (filters?.phase) {
+      const phaseSlug = filters.phase.toLowerCase().replace(/\s+/g, '-');
+      articles = articles.filter(article => {
+        if (!article.phases || article.phases.length === 0) return true;
+        return article.phases.includes('all') || 
+               article.phases.some(p => p.toLowerCase() === phaseSlug || p.toLowerCase().includes(phaseSlug));
+      });
+    }
+
+    if (filters?.cycleType) {
+      // Normalize cycle type (handle both 'ivf-fresh' and 'ivf_fresh' formats)
+      const normalizedCycleType = filters.cycleType.toLowerCase().replace(/-/g, '_');
+      const dashCycleType = filters.cycleType.toLowerCase().replace(/_/g, '-');
+      
+      articles = articles.filter(article => {
+        if (!article.cycleTypes || article.cycleTypes.length === 0) return true;
+        return article.cycleTypes.includes('all') || 
+               article.cycleTypes.some(ct => {
+                 const normalized = ct.toLowerCase().replace(/-/g, '_');
+                 const dash = ct.toLowerCase().replace(/_/g, '-');
+                 return normalized === normalizedCycleType || dash === dashCycleType;
+               });
+      });
+    }
+
+    // Apply limit if specified
+    if (filters?.limit) {
+      articles = articles.slice(0, filters.limit);
+    }
+
+    return articles;
+  }
+
+  async getEducationalArticleBySlug(slug: string): Promise<EducationalArticle | undefined> {
+    await ensureDbInitialized();
+    const [article] = await db
+      .select()
+      .from(educationalArticles)
+      .where(eq(educationalArticles.slug, slug))
+      .limit(1);
+    return article;
+  }
+
+  async getAllEducationalArticles(): Promise<EducationalArticle[]> {
+    await ensureDbInitialized();
+    return await db
+      .select()
+      .from(educationalArticles)
+      .orderBy(desc(educationalArticles.featured), desc(educationalArticles.createdAt));
+  }
+
+  async createEducationalArticle(article: InsertEducationalArticle): Promise<EducationalArticle> {
+    await ensureDbInitialized();
+    const [created] = await db
+      .insert(educationalArticles)
+      .values(article)
+      .returning();
+    return created;
+  }
+
+  async ensureEducationalArticlesSeeded(): Promise<void> {
+    await ensureDbInitialized();
+
+    const [existing] = await db
+      .select({ count: count() })
+      .from(educationalArticles)
+      .limit(1);
+
+    const existingCount = existing ? Number(existing.count) : 0;
+    if (existingCount > 0) {
+      console.log(`[Storage] Educational articles already seeded (${existingCount} found)`);
+      return;
+    }
+
+    console.log(`[Storage] Attempting to seed ${EDUCATIONAL_CONTENT_SEED.length} educational articles`);
+    try {
+      let inserted = 0;
+      let skipped = 0;
+      
+      for (const article of EDUCATIONAL_CONTENT_SEED) {
+        try {
+          // Check if exists first
+          const [existing] = await db
+            .select()
+            .from(educationalArticles)
+            .where(eq(educationalArticles.slug, article.slug))
+            .limit(1);
+          
+          if (existing) {
+            skipped++;
+            continue;
+          }
+
+          await db.insert(educationalArticles).values(article);
+          inserted++;
+        } catch (error: any) {
+          // If article already exists (race condition), that's fine
+          if (error?.code === '23505') { // PostgreSQL unique violation
+            skipped++;
+          } else {
+            console.error(`[Storage] Error inserting article ${article.slug}:`, error);
+            throw error;
+          }
+        }
+      }
+
+      console.log(`[Storage] Educational articles seeding complete: ${inserted} inserted, ${skipped} skipped, ${EDUCATIONAL_CONTENT_SEED.length} total`);
+    } catch (error: any) {
+      console.error("[Storage] Error seeding educational articles:", error);
+      // Don't throw - allow server to continue even if seeding fails
     }
   }
 }
