@@ -1004,9 +1004,42 @@ export default function Tracking() {
     }
   };
 
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return false;
+    }
+
+    if (navigator?.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        console.warn("navigator.clipboard failed, falling back to execCommand", err);
+      }
+    }
+
+    try {
+      const textArea = document.createElement("textarea");
+      textArea.value = text;
+      textArea.style.position = "fixed";
+      textArea.style.opacity = "0";
+      textArea.style.left = "-1000px";
+      textArea.style.top = "-1000px";
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      const successful = document.execCommand("copy");
+      document.body.removeChild(textArea);
+      return successful;
+    } catch (err) {
+      console.error("Fallback copy failed", err);
+      return false;
+    }
+  };
+
   const handleCopySummaryLink = async (cycle?: Cycle | null) => {
     const targetCycle = cycle ?? summaryCycle;
-    if (!targetCycle || typeof navigator === "undefined" || !navigator.clipboard) return;
+    if (!targetCycle) return;
 
     try {
       // Get or generate share token
@@ -1015,7 +1048,11 @@ export default function Tracking() {
       
       // Create a public share link that works without login
       const shareUrl = `${window.location.origin}/share/${shareToken}`;
-      await navigator.clipboard.writeText(shareUrl);
+      const copied = await copyTextToClipboard(shareUrl);
+      if (!copied) {
+        throw new Error("Clipboard unavailable");
+      }
+
       toast({
         title: "Link copied",
         description: "Public share link copied. Anyone with this link can view the summary.",
