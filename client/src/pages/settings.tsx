@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,17 @@ export default function Settings() {
   const [lastName, setLastName] = useState((user as any)?.lastName || "");
   const [email, setEmail] = useState((user as any)?.email || "");
   const [phone, setPhone] = useState((user as any)?.phone || "");
+
+  // Sync state with user data when it changes
+  useEffect(() => {
+    if (user) {
+      console.log("[Settings] Syncing form state with user data:", user);
+      setFirstName((user as any)?.firstName || "");
+      setLastName((user as any)?.lastName || "");
+      setEmail((user as any)?.email || "");
+      setPhone((user as any)?.phone || "");
+    }
+  }, [user]);
 
   // Password state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -70,10 +81,15 @@ export default function Settings() {
   // Update profile mutation
   const updateProfileMutation = useMutation({
     mutationFn: async (data: any) => {
-      return apiRequest("PATCH", "/api/auth/user", data);
+      const response = await apiRequest("PATCH", "/api/auth/user", data);
+      return response.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+    onSuccess: async (updatedUser) => {
+      console.log("[Settings] Profile update successful, received user:", updatedUser);
+      // Update the query cache with the new user data
+      queryClient.setQueryData(["/api/auth/user"], updatedUser);
+      // Also invalidate to refetch from server to ensure we have the latest
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
       toast({
         title: "Profile updated",
         description: "Your profile has been updated successfully.",
@@ -91,19 +107,33 @@ export default function Settings() {
   // Logout handler
   const handleLogout = async () => {
     try {
-      await supabase.auth.signOut();
+      // Clear query cache first to stop any pending requests
       queryClient.clear();
+      
+      // Sign out from Supabase
+      await supabase.auth.signOut();
+      
+      // Clear any cached data
+      localStorage.clear();
+      sessionStorage.clear();
+      
+      // Small delay to ensure auth state updates
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
+      // Redirect to login
       setLocation("/login");
+      
       toast({
         title: "Logged out",
         description: "You have been logged out successfully.",
       });
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to log out. Please try again.",
-        variant: "destructive",
-      });
+      console.error("Error logging out:", error);
+      // Still redirect even if there's an error
+      queryClient.clear();
+      localStorage.clear();
+      sessionStorage.clear();
+      setLocation("/login");
     }
   };
 
@@ -275,8 +305,9 @@ export default function Settings() {
 
   // Change password mutation
   const changePasswordMutation = useMutation({
-    mutationFn: async (data: { newPassword: string }) => {
-      await supabase.auth.updateUser({ password: data.newPassword });
+    mutationFn: async (data: { currentPassword: string; newPassword: string }) => {
+      const response = await apiRequest("POST", "/api/auth/change-password", data);
+      return response.json();
     },
     onSuccess: () => {
       toast({
@@ -287,25 +318,36 @@ export default function Settings() {
       setNewPassword("");
       setConfirmPassword("");
     },
-    onError: () => {
+    onError: (error: any) => {
+      const errorMessage = error?.message || "Failed to change password. Please try again.";
       toast({
         title: "Error",
-        description: "Failed to change password. Please try again.",
+        description: errorMessage,
         variant: "destructive",
       });
     },
   });
 
   const handleUpdateProfile = () => {
-    updateProfileMutation.mutate({
+    const updateData = {
       firstName,
       lastName,
       email,
       phone,
-    });
+    };
+    console.log("[Settings] Updating profile with data:", updateData);
+    updateProfileMutation.mutate(updateData);
   };
 
   const handleChangePassword = () => {
+    if (!currentPassword) {
+      toast({
+        title: "Error",
+        description: "Please enter your current password.",
+        variant: "destructive",
+      });
+      return;
+    }
     if (newPassword !== confirmPassword) {
       toast({
         title: "Error",
@@ -322,7 +364,7 @@ export default function Settings() {
       });
       return;
     }
-    changePasswordMutation.mutate({ newPassword });
+    changePasswordMutation.mutate({ currentPassword, newPassword });
   };
 
   const renderSection = () => {
@@ -368,10 +410,24 @@ export default function Settings() {
                 <Input
                   id="phone"
                   type="tel"
+                  placeholder="Enter phone number (10-15 digits)"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  maxLength={15}
+                  onChange={(e) => {
+                    // Only allow digits, max 15 characters
+                    const value = e.target.value.replace(/\D/g, '');
+                    if (value.length <= 15) {
+                      setPhone(value);
+                    }
+                  }}
                   data-testid="input-phone"
                 />
+                {phone && phone.replace(/\D/g, '').length > 0 && phone.replace(/\D/g, '').length < 10 && (
+                  <p className="text-sm text-muted-foreground">Phone number must be at least 10 digits</p>
+                )}
+                {phone && phone.replace(/\D/g, '').length > 15 && (
+                  <p className="text-sm text-destructive">Phone number must be 15 digits or less</p>
+                )}
               </div>
               <Button
                 onClick={handleUpdateProfile}

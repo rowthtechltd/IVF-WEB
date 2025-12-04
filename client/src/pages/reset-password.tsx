@@ -7,6 +7,7 @@ import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
+import { queryClient } from "@/lib/queryClient";
 
 export default function ResetPassword() {
   const [, setLocation] = useLocation();
@@ -17,56 +18,132 @@ export default function ResetPassword() {
   const [hasToken, setHasToken] = useState(false);
 
   useEffect(() => {
+    let mounted = true;
+    let authListener: { data: { subscription: { unsubscribe: () => void } } } | null = null;
+
     const handlePasswordRecovery = async () => {
       try {
+        // First, check if we already have a session (user might be redirected here)
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) {
+          if (mounted) setHasToken(true);
+          return;
+        }
+
+        // Check for code in query parameters (PKCE flow)
         const searchParams = new URLSearchParams(window.location.search);
         const code = searchParams.get('code');
 
         if (code) {
-          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          const { data, error } = await supabase.auth.exchangeCodeForSession(code);
           
           if (error) throw error;
           
-          setHasToken(true);
-        } else {
+          if (mounted && data.session) {
+            setHasToken(true);
+            // Clear the code from URL
+            window.history.replaceState(null, '', window.location.pathname);
+            return;
+          }
+        }
+
+        // Check for tokens in hash fragment (implicit flow)
+        if (window.location.hash) {
           const hashParams = new URLSearchParams(window.location.hash.substring(1));
           const accessToken = hashParams.get('access_token');
           const refreshToken = hashParams.get('refresh_token');
           const type = hashParams.get('type');
           
           if (type === 'recovery' && accessToken && refreshToken) {
-            const { error } = await supabase.auth.setSession({
+            const { data, error } = await supabase.auth.setSession({
               access_token: accessToken,
               refresh_token: refreshToken,
             });
             
             if (error) throw error;
             
-            setHasToken(true);
-          } else {
-            throw new Error('No recovery code or tokens found');
+            if (mounted && data.session) {
+              setHasToken(true);
+              // Clear the hash from URL
+              window.history.replaceState(null, '', window.location.pathname);
+              return;
+            }
           }
         }
-      } catch (error: any) {
-        toast({
-          title: "Invalid reset link",
-          description: error.message || "This password reset link is invalid or has expired. Please request a new one.",
-          variant: "destructive",
+
+        // Set up auth state change listener for cases where Supabase handles the redirect
+        authListener = supabase.auth.onAuthStateChange((event, session) => {
+          if (mounted && (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session))) {
+            setHasToken(true);
+            // Clear any hash or query params
+            window.history.replaceState(null, '', window.location.pathname);
+          }
         });
-        setTimeout(() => setLocation("/login"), 2000);
+
+        // Give it a moment to see if auth state change fires
+        // Supabase might take a moment to process the redirect
+        setTimeout(async () => {
+          if (mounted) {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session) {
+              setHasToken(true);
+            } else {
+              // Check one more time after a longer delay
+              setTimeout(async () => {
+                if (mounted) {
+                  const { data: { session: retrySession } } = await supabase.auth.getSession();
+                  if (retrySession) {
+                    setHasToken(true);
+                  } else {
+                    // Only show error if we still don't have a token after waiting
+                    console.warn('No session found after password recovery attempt');
+                    toast({
+                      title: "Invalid reset link",
+                      description: "This password reset link is invalid or has expired. Please request a new one.",
+                      variant: "destructive",
+                    });
+                    setTimeout(() => {
+                      if (mounted) setLocation("/login");
+                    }, 2000);
+                  }
+                }
+              }, 1000);
+            }
+          }
+        }, 2000);
+      } catch (error: any) {
+        if (mounted) {
+          console.error('Password recovery error:', error);
+          // Don't show error immediately - wait a bit to see if auth state change fires
+          setTimeout(() => {
+            if (mounted) {
+              supabase.auth.getSession().then(({ data: { session } }) => {
+                if (session) {
+                  setHasToken(true);
+                } else {
+                  toast({
+                    title: "Invalid reset link",
+                    description: error.message || "This password reset link is invalid or has expired. Please request a new one.",
+                    variant: "destructive",
+                  });
+                  setTimeout(() => {
+                    if (mounted) setLocation("/login");
+                  }, 2000);
+                }
+              });
+            }
+          }, 1000);
+        }
       }
     };
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setHasToken(true);
-      }
-    });
 
     handlePasswordRecovery();
 
     return () => {
-      authListener.subscription.unsubscribe();
+      mounted = false;
+      if (authListener?.data?.subscription) {
+        authListener.data.subscription.unsubscribe();
+      }
     };
   }, [toast, setLocation]);
 
@@ -111,10 +188,35 @@ export default function ResetPassword() {
 
       toast({
         title: "Password updated!",
-        description: "Your password has been successfully reset",
+        description: "Your password has been successfully reset. Please log in with your new password.",
       });
 
-      setTimeout(() => setLocation("/login"), 1500);
+      // Sign out the user after successful password reset
+      try {
+        // Clear query cache first to stop any pending requests
+        queryClient.clear();
+        
+        // Sign out from Supabase
+        await supabase.auth.signOut();
+        
+        // Clear any cached data
+        localStorage.clear();
+        sessionStorage.clear();
+        
+        // Small delay to ensure auth state updates
+        await new Promise(resolve => setTimeout(resolve, 100));
+      } catch (signOutError) {
+        console.error("Error signing out after password reset:", signOutError);
+        // Continue with redirect even if sign out fails
+        queryClient.clear();
+        localStorage.clear();
+        sessionStorage.clear();
+      }
+
+      // Redirect to login page
+      setTimeout(() => {
+        setLocation("/login");
+      }, 1500);
     } catch (error: any) {
       toast({
         title: "Failed to reset password",

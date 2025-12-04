@@ -494,7 +494,7 @@ export default function Community() {
                   <p className="text-sm font-semibold text-amber-900 mb-1.5">External Links Disclaimer</p>
                   <p className="text-xs text-amber-800 leading-relaxed">
                     The articles below link to external websites. Bloom is not responsible for the content, accuracy, or availability of these external sites. Always consult with your healthcare provider for medical advice.
-                  </p>
+              </p>
                 </div>
               </div>
             </Card>

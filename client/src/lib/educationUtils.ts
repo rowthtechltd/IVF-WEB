@@ -22,14 +22,14 @@ async function apiRequest<T>(endpoint: string, params?: Record<string, any>): Pr
     Object.entries(params).forEach(([key, value]) => {
       if (value !== undefined && value !== null) {
         url.searchParams.append(key, String(value));
-      }
+  }
     });
   }
   
   const response = await fetch(url.toString());
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
   return response.json();
 }
 
@@ -70,7 +70,7 @@ export async function getFeaturedArticles(limit?: number): Promise<EducationArti
 export async function getArticlesByCategory(category: string): Promise<EducationArticleData[]> {
   try {
     const articles = await getAllArticles();
-    return articles.filter(article => article.category === category);
+  return articles.filter(article => article.category === category);
   } catch (error) {
     console.error('Failed to load articles by category:', error);
     return [];
@@ -104,17 +104,17 @@ export async function searchArticles(query: string): Promise<EducationArticleDat
 
   try {
     const articles = await getAllArticles();
-    const searchTerm = query.toLowerCase();
+  const searchTerm = query.toLowerCase();
 
-    return articles.filter(article => {
-      const titleMatch = article.title.toLowerCase().includes(searchTerm);
-      const summaryMatch = article.summary.toLowerCase().includes(searchTerm);
-      const contentMatch = article.content.toLowerCase().includes(searchTerm);
-      const tagMatch = article.tags?.some(tag => tag.toLowerCase().includes(searchTerm));
-      const categoryMatch = article.category.toLowerCase().includes(searchTerm);
+  return articles.filter(article => {
+    const titleMatch = article.title.toLowerCase().includes(searchTerm);
+    const summaryMatch = article.summary.toLowerCase().includes(searchTerm);
+    const contentMatch = article.content.toLowerCase().includes(searchTerm);
+    const tagMatch = article.tags?.some(tag => tag.toLowerCase().includes(searchTerm));
+    const categoryMatch = article.category.toLowerCase().includes(searchTerm);
 
-      return titleMatch || summaryMatch || contentMatch || tagMatch || categoryMatch;
-    });
+    return titleMatch || summaryMatch || contentMatch || tagMatch || categoryMatch;
+  });
   } catch (error) {
     console.error('Failed to search articles:', error);
     return [];
@@ -129,16 +129,16 @@ export async function getArticlesByTags(tags: string[]): Promise<EducationArticl
 
   try {
     const articles = await getAllArticles();
-    const lowerTags = tags.map(tag => tag.toLowerCase());
+  const lowerTags = tags.map(tag => tag.toLowerCase());
 
-    return articles.filter(article => {
-      if (!article.tags || article.tags.length === 0) {
-        return false;
-      }
-      return article.tags.some(tag => 
-        lowerTags.includes(tag.toLowerCase())
-      );
-    });
+  return articles.filter(article => {
+    if (!article.tags || article.tags.length === 0) {
+      return false;
+    }
+    return article.tags.some(tag => 
+      lowerTags.includes(tag.toLowerCase())
+    );
+  });
   } catch (error) {
     console.error('Failed to load articles by tags:', error);
     return [];
@@ -149,8 +149,8 @@ export async function getArticlesByTags(tags: string[]): Promise<EducationArticl
 export async function getCategories(): Promise<string[]> {
   try {
     const articles = await getAllArticles();
-    const categories = new Set(articles.map(article => article.category));
-    return Array.from(categories);
+  const categories = new Set(articles.map(article => article.category));
+  return Array.from(categories);
   } catch (error) {
     console.error('Failed to load categories:', error);
     return [];
@@ -161,11 +161,11 @@ export async function getCategories(): Promise<string[]> {
 export async function getAllTags(): Promise<string[]> {
   try {
     const articles = await getAllArticles();
-    const tags = new Set<string>();
-    articles.forEach(article => {
-      article.tags?.forEach(tag => tags.add(tag));
-    });
-    return Array.from(tags);
+  const tags = new Set<string>();
+  articles.forEach(article => {
+    article.tags?.forEach(tag => tags.add(tag));
+  });
+  return Array.from(tags);
   } catch (error) {
     console.error('Failed to load tags:', error);
     return [];

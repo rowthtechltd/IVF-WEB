@@ -14,9 +14,16 @@ export function useSupabaseAuth() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      console.log("[Auth] Auth state changed:", event, session?.user?.id || "no user");
       setUser(session?.user ?? null);
       setIsLoading(false);
+      
+      // If signed out, clear any cached data
+      if (event === 'SIGNED_OUT') {
+        localStorage.clear();
+        sessionStorage.clear();
+      }
     });
 
     return () => subscription.unsubscribe();

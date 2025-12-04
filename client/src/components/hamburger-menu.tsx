@@ -33,16 +33,29 @@ export default function HamburgerMenu({ className = "fixed top-4 right-4 z-50" }
 
   const handleLogout = async () => {
     try {
+      setIsOpen(false);
+      setShowLogoutDialog(false);
+      
+      // Clear query cache first to stop any pending requests
+      const { queryClient } = await import("@/lib/queryClient");
+      queryClient.clear();
+      
+      // Sign out from Supabase
       await supabase.auth.signOut();
+      
       // Clear any cached data
       localStorage.clear();
       sessionStorage.clear();
+      
+      // Small delay to ensure auth state updates
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
       // Redirect to login
       setLocation("/login");
-      setIsOpen(false);
-      setShowLogoutDialog(false);
     } catch (error) {
       console.error("Error logging out:", error);
+      // Still redirect even if there's an error
+      setLocation("/login");
     }
   };
 
