@@ -38,6 +38,11 @@ function Router() {
     );
   }
 
+  // If not authenticated, clear any pending queries to prevent errors
+  if (!isAuthenticated) {
+    queryClient.clear();
+  }
+
   return (
     <Switch>
       <Route path="/reset-password" component={ResetPassword} />

@@ -31,13 +31,14 @@ export default function Doctors() {
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  const [locationSearch, setLocationSearch] = useState("");
+  const [debouncedLocationSearch, setDebouncedLocationSearch] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"rating" | "name" | "reviews" | "distance">("rating");
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
-  const [locationSearch, setLocationSearch] = useState("");
   const [mapCenter, setMapCenter] = useState<Coordinates>(center);
   const [mapZoom, setMapZoom] = useState(12);
   const [activeFilters, setActiveFilters] = useState({
@@ -57,6 +58,14 @@ export default function Doctors() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  // Debounce location search to avoid too many API calls
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedLocationSearch(locationSearch);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [locationSearch]);
+
   // Debug: Log when sortBy changes and ensure query refetches
   useEffect(() => {
     console.log(`[Doctors Page] sortBy state changed to: "${sortBy}"`);
@@ -64,7 +73,8 @@ export default function Doctors() {
     // React Query should do this automatically via queryKey, but this ensures it happens
     const currentQueryKey = [
       "/api/doctors", 
-      debouncedSearchQuery, 
+      debouncedSearchQuery,
+      debouncedLocationSearch,
       selectedFilter, 
       activeFilters.bulkBilling, 
       activeFilters.telehealth,
@@ -78,7 +88,7 @@ export default function Doctors() {
       queryKey: currentQueryKey,
       exact: false // Use false to match any query starting with this key
     });
-  }, [sortBy, queryClient, debouncedSearchQuery, selectedFilter, activeFilters.bulkBilling, activeFilters.telehealth, activeFilters.weekendHours, activeFilters.experience, activeFilters.distance]);
+    }, [sortBy, queryClient, debouncedSearchQuery, debouncedLocationSearch, selectedFilter, activeFilters.bulkBilling, activeFilters.telehealth, activeFilters.weekendHours, activeFilters.experience, activeFilters.distance]);
 
 
 
@@ -110,9 +120,10 @@ export default function Doctors() {
   }, [searchQuery, selectedFilter, activeFilters.bulkBilling, sortBy]);
 
   const { data: doctors = [], isLoading } = useQuery<Doctor[]>({
-    queryKey: [
+      queryKey: [
       "/api/doctors", 
-      debouncedSearchQuery, 
+      debouncedSearchQuery,
+      debouncedLocationSearch,
       selectedFilter, 
       activeFilters.bulkBilling, 
       activeFilters.telehealth,
@@ -126,6 +137,9 @@ export default function Doctors() {
       const params = new URLSearchParams();
       if (debouncedSearchQuery && debouncedSearchQuery.trim()) {
         params.append("query", debouncedSearchQuery.trim());
+      }
+      if (debouncedLocationSearch && debouncedLocationSearch.trim()) {
+        params.append("location", debouncedLocationSearch.trim());
       }
       if (selectedFilter && selectedFilter !== "all") {
         params.append("specialty", selectedFilter);
@@ -160,7 +174,7 @@ export default function Doctors() {
       }
       
       console.log(`[Doctors Page] Fetching: ${url}`);
-      console.log(`[Doctors Page] State - query: "${debouncedSearchQuery}", specialty: "${selectedFilter}", bulkBilling: ${activeFilters.bulkBilling}, telehealth: ${activeFilters.telehealth}, weekendHours: ${activeFilters.weekendHours}, experience: "${activeFilters.experience}", distance: "${activeFilters.distance}", sortBy: "${sortBy}"`);
+      console.log(`[Doctors Page] State - query: "${debouncedSearchQuery}", location: "${debouncedLocationSearch}", specialty: "${selectedFilter}", bulkBilling: ${activeFilters.bulkBilling}, telehealth: ${activeFilters.telehealth}, weekendHours: ${activeFilters.weekendHours}, experience: "${activeFilters.experience}", distance: "${activeFilters.distance}", sortBy: "${sortBy}"`);
       
       const res = await fetch(url, {
         headers: authHeaders,
@@ -324,6 +338,7 @@ export default function Doctors() {
           />
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" size={20} />
         </div>
+        {/* Location search bar - commented out
         {googleMapsApiKey && (
           <div className="relative">
             <Input
@@ -375,11 +390,12 @@ export default function Doctors() {
             </div>
           </div>
         )}
+        */}
       </div>
       
       {/* Quick Filters */}
-      <div className="px-6 mb-4">
-        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-6 px-6">
+      <div className="mb-4">
+        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide px-6">
           {specialtyFilters.map((filter) => (
             <Button
               key={filter.value}
@@ -399,8 +415,8 @@ export default function Doctors() {
       </div>
       
       {/* Filter and Sort Bar */}
-      <div className="px-6 mb-4">
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-2 -mx-6 px-6">
+      <div className="mb-4">
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-2 px-6">
           <Button
             variant="outline"
             onClick={() => setShowFilters(!showFilters)}

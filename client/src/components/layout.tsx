@@ -7,8 +7,8 @@ interface LayoutProps {
 
 export default function Layout({ children }: LayoutProps) {
   return (
-    <div className="max-w-sm mx-auto min-h-screen bg-background relative">
-      <main className="pb-16">
+    <div className="max-w-sm mx-auto min-h-screen bg-background relative overflow-x-hidden w-full">
+      <main className="pb-16 overflow-x-hidden w-full">
         {children}
       </main>
       <BottomNavigation />

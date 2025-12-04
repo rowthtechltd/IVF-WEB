@@ -56,6 +56,13 @@ export function getSupabaseClient() {
   return supabase;
 }
 
+export function getSupabaseAdminClient() {
+  if (!supabaseAdmin) {
+    throw new Error("Supabase admin client not initialized");
+  }
+  return supabaseAdmin;
+}
+
 export async function setupAuth(app: Express) {
   app.set("trust proxy", 1);
 }

@@ -11,25 +11,25 @@ export interface CycleSummary {
   events: Event[];
 }
 
-const formatDate = (date: string | Date | null | undefined): string => {
-  if (!date) return "N/A";
+  const formatDate = (date: string | Date | null | undefined): string => {
+    if (!date) return "N/A";
   return new Date(date).toLocaleDateString("en-AU", {
     day: "numeric",
     month: "long",
     year: "numeric",
-  });
-};
+    });
+  };
 
-const formatDateTime = (date: string | Date | null | undefined): string => {
-  if (!date) return "N/A";
+  const formatDateTime = (date: string | Date | null | undefined): string => {
+    if (!date) return "N/A";
   return new Date(date).toLocaleString("en-AU", {
     day: "numeric",
     month: "long",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
-};
+    });
+  };
 
 const capitalize = (value?: string | null): string => {
   if (!value) return "N/A";
@@ -49,7 +49,7 @@ export function generateCycleSummaryHTML(summary: CycleSummary, userName?: strin
       ? Math.floor(
           (new Date(cycle.endDate).getTime() - new Date(cycle.startDate).getTime()) / (1000 * 60 * 60 * 24),
         ) + 1
-      : null;
+    : null;
 
   return `<!DOCTYPE html>
 <html lang="en">

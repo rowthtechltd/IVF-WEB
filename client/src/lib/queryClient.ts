@@ -9,15 +9,21 @@ async function throwIfResNotOk(res: Response) {
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
-  const { data: { session } } = await supabase.auth.getSession();
-  
-  const headers: Record<string, string> = {};
-  
-  if (session?.access_token) {
-    headers['Authorization'] = `Bearer ${session.access_token}`;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    
+    const headers: Record<string, string> = {};
+    
+    if (session?.access_token) {
+      headers['Authorization'] = `Bearer ${session.access_token}`;
+    }
+    
+    return headers;
+  } catch (error) {
+    // If there's an error getting the session (e.g., after logout), return empty headers
+    console.warn("[QueryClient] Error getting auth headers:", error);
+    return {};
   }
-  
-  return headers;
 }
 
 export async function apiRequest(

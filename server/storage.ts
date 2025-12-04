@@ -60,7 +60,7 @@ import {
 } from "@shared/schema";
 import { cycleStageTemplates } from "@shared/schema";
 import { db, ensureDbInitialized } from "./db";
-import { eq, desc, asc, and, avg, count, sql, like, or, inArray } from "drizzle-orm";
+import { eq, desc, asc, and, avg, count, sql, like, ilike, or, inArray } from "drizzle-orm";
 import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
 import { MEDICATION_INFO_SEED } from "./medicationInfoData";
 import { EDUCATIONAL_CONTENT_SEED } from "./educationalContentData";
@@ -87,6 +87,7 @@ export interface CycleTemplateDefinition {
 export interface IStorage {
   // User operations - mandatory for Replit Auth
   getUser(id: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
 
   // Profile operations
@@ -343,6 +344,11 @@ export class DatabaseStorage implements IStorage {
   // User operations - mandatory for Replit Auth
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
     return user;
   }
 
@@ -855,74 +861,116 @@ export class DatabaseStorage implements IStorage {
         .orderBy(appointments.date);
     }
 
-    // Get doctor_visit events and convert them to Appointment format
-    // These don't require a cycle, so we always check for them
-    // Use >= CURRENT_DATE to include today and future dates
-    const doctorVisitEvents = await db
-      .select()
-      .from(events)
-      .where(
-        and(
-          eq(events.userId, userId),
-          eq(events.eventType, "doctor_visit"),
-          sql`${events.date} >= CURRENT_DATE`
-        )
-      )
-      .orderBy(events.date);
+    // NOTE: doctor_visit events created through the UI also create appointments
+    // in the appointments table automatically, so we don't need to convert events to appointments.
+    // This prevents duplicates. If there are legacy events without appointments, they will
+    // still appear in the events list but not in appointments (which is correct behavior).
 
-    console.log(`[getUserUpcomingAppointments] Found ${doctorVisitEvents.length} doctor_visit events for user ${userId}`);
-    if (doctorVisitEvents.length > 0) {
-      console.log(
-        `[getUserUpcomingAppointments] Event dates:`,
-        doctorVisitEvents.map((event: Event) => ({ id: event.id, date: event.date, title: event.title })),
-      );
-    }
-
-    // Convert events to Appointment-like objects
-    const eventAppointments: Appointment[] = doctorVisitEvents.map((event: Event) => {
-      // Handle date conversion - event.date is a Date object or string
-      let appointmentDate: Date;
-      if (event.date && typeof event.date === 'object' && 'getTime' in event.date) {
-        appointmentDate = new Date(event.date);
+    // Deduplicate appointments by title, date, time, and location (in case duplicates exist in DB)
+    // Use a more robust key that includes location to catch exact duplicates
+    const seenAppointments = new Map<string, Appointment>();
+    const appointmentIds = new Set<string>(); // Also track by ID to catch exact duplicates
+    
+    for (const apt of regularAppointments) {
+      // First check by ID (exact duplicate)
+      if (appointmentIds.has(apt.id)) {
+        console.log(`[getUserUpcomingAppointments] Found duplicate appointment by ID: ${apt.id}`);
+        continue;
+      }
+      appointmentIds.add(apt.id);
+      
+      const aptDate = apt.date instanceof Date ? apt.date : new Date(apt.date);
+      // Normalize to local date string (YYYY-MM-DD) - use UTC methods to avoid timezone issues
+      const year = aptDate.getUTCFullYear();
+      const month = `${aptDate.getUTCMonth() + 1}`.padStart(2, '0');
+      const day = `${aptDate.getUTCDate()}`.padStart(2, '0');
+      const dateStr = `${year}-${month}-${day}`;
+      
+      // Normalize time to HH:MM format - use UTC to avoid timezone issues
+      const hours = aptDate.getUTCHours().toString().padStart(2, '0');
+      const minutes = aptDate.getUTCMinutes().toString().padStart(2, '0');
+      const timeStr = `${hours}:${minutes}`;
+      
+      // Include location in key for more precise matching
+      const locationStr = apt.location || '';
+      const key = `${apt.title}|${dateStr}|${timeStr}|${locationStr}`;
+      
+      // Keep the first occurrence
+      if (!seenAppointments.has(key)) {
+        seenAppointments.set(key, apt);
       } else {
-        const dateStr = typeof event.date === 'string' ? event.date : String(event.date);
-        appointmentDate = event.time 
-          ? new Date(`${dateStr}T${event.time}`)
-          : new Date(dateStr);
+        console.log(`[getUserUpcomingAppointments] Found duplicate appointment by key: ${key}`);
+      }
       }
       
-      // Set time if provided
-      if (event.time) {
-        const [hours, minutes] = event.time.split(':');
-        appointmentDate.setHours(parseInt(hours) || 0, parseInt(minutes) || 0, 0, 0);
-      }
-
-      return {
-        id: event.id,
-        cycleId: event.cycleId || "",
-        type: "consultation", // Default type for doctor_visit events
-        title: event.title,
-        date: appointmentDate,
-        location: event.location || null,
-        doctorName: event.doctorName || null,
-        notes: event.personalNotes || null,
-        completed: false,
-        createdAt: event.createdAt,
-      } as Appointment;
-    });
-
-    // Combine and sort all appointments
-    const allAppointments = [...regularAppointments, ...eventAppointments]
-      .sort((a, b) => a.date.getTime() - b.date.getTime())
+    // Return deduplicated appointments
+    const allAppointments = Array.from(seenAppointments.values())
+      .sort((a, b) => {
+        const dateA = a.date instanceof Date ? a.date : new Date(a.date);
+        const dateB = b.date instanceof Date ? b.date : new Date(b.date);
+        return dateA.getTime() - dateB.getTime();
+      })
       .slice(0, 5);
 
-    console.log(`[getUserUpcomingAppointments] Returning ${allAppointments.length} total appointments (${regularAppointments.length} regular, ${eventAppointments.length} from events)`);
+    console.log(`[getUserUpcomingAppointments] Returning ${allAppointments.length} appointments (${regularAppointments.length} from DB, ${regularAppointments.length - allAppointments.length} duplicates removed)`);
 
     return allAppointments;
   }
 
   async createAppointment(appointment: InsertAppointment): Promise<Appointment> {
+    await ensureDbInitialized();
+    
+    // Normalize the date - convert to Date object and use UTC for consistent comparison
+    const appointmentDate = appointment.date instanceof Date 
+      ? appointment.date 
+      : new Date(appointment.date);
+    
+    // Check for duplicate - get ALL appointments for this cycle and compare
+    const allAppointments = await db
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.cycleId, appointment.cycleId),
+          eq(appointments.completed, false)
+        )
+      );
+    
+    const targetTitle = appointment.title.trim();
+    const targetLocation = (appointment.location || '').trim().toLowerCase();
+    
+    // Use UTC methods for consistent comparison regardless of timezone
+    const targetYear = appointmentDate.getUTCFullYear();
+    const targetMonth = appointmentDate.getUTCMonth();
+    const targetDay = appointmentDate.getUTCDate();
+    const targetHours = appointmentDate.getUTCHours();
+    const targetMinutes = appointmentDate.getUTCMinutes();
+    
+    // Find exact duplicate by comparing UTC date/time
+    const duplicate = allAppointments.find(apt => {
+      const aptDate = apt.date instanceof Date ? apt.date : new Date(apt.date);
+      const aptTitle = apt.title.trim();
+      const aptLocation = (apt.location || '').trim().toLowerCase();
+      
+      return (
+        aptTitle === targetTitle &&
+        aptDate.getUTCFullYear() === targetYear &&
+        aptDate.getUTCMonth() === targetMonth &&
+        aptDate.getUTCDate() === targetDay &&
+        aptDate.getUTCHours() === targetHours &&
+        aptDate.getUTCMinutes() === targetMinutes &&
+        aptLocation === targetLocation
+      );
+    });
+    
+    if (duplicate) {
+      console.log(`[Storage] DUPLICATE FOUND - Returning existing appointment ${duplicate.id} (title: "${targetTitle}", date: ${appointmentDate.toISOString()})`);
+      return duplicate;
+    }
+    
+    // No duplicate found, create new appointment
     const [newAppointment] = await db.insert(appointments).values(appointment).returning();
+    console.log(`[Storage] Created new appointment ${newAppointment.id} (title: "${targetTitle}", date: ${appointmentDate.toISOString()})`);
     return newAppointment;
   }
 
@@ -940,23 +988,29 @@ export class DatabaseStorage implements IStorage {
     const conditions = [];
     
     if (query && query.trim()) {
-      const trimmedQuery = query.trim();
+      const trimmedQuery = `%${query.trim().toLowerCase()}%`;
+      // Use case-insensitive matching for all search fields using ILIKE (PostgreSQL case-insensitive LIKE)
       conditions.push(
         or(
-          like(doctors.name, `%${trimmedQuery}%`),
-          like(doctors.clinic, `%${trimmedQuery}%`),
-          like(doctors.specialty, `%${trimmedQuery}%`)
+          sql`LOWER(${doctors.name}::text) LIKE ${trimmedQuery}`,
+          sql`LOWER(${doctors.clinic}::text) LIKE ${trimmedQuery}`,
+          sql`LOWER(${doctors.specialty}::text) LIKE ${trimmedQuery}`,
+          sql`LOWER(${doctors.address}::text) LIKE ${trimmedQuery}`,
+          sql`LOWER(${doctors.location}::text) LIKE ${trimmedQuery}`
         )
       );
     }
     
-    if (location) {
-      conditions.push(like(doctors.location, `%${location}%`));
+    if (location && location.trim()) {
+      // Use case-insensitive matching for location
+      const trimmedLocation = `%${location.trim().toLowerCase()}%`;
+      conditions.push(sql`LOWER(${doctors.location}::text) LIKE ${trimmedLocation}`);
     }
     
     if (specialty && specialty !== "all") {
       // Use case-insensitive matching for specialty
-      conditions.push(like(doctors.specialty, `%${specialty}%`));
+      const trimmedSpecialty = `%${specialty.toLowerCase()}%`;
+      conditions.push(sql`LOWER(${doctors.specialty}::text) LIKE ${trimmedSpecialty}`);
     }
     
     if (bulkBilling !== undefined && bulkBilling !== null) {
@@ -969,7 +1023,7 @@ export class DatabaseStorage implements IStorage {
     
     if (distance && distance !== "all") {
       // For now, distance filter is handled by location matching
-      // In a real implementation, you'd calculate actual distances
+        // In a real implementation, you'd calculate actual distances
       // For now, we'll just log it
       console.log(`[searchDoctors] Distance filter requested: ${distance} (not yet implemented)`);
     }
@@ -2045,16 +2099,28 @@ export class DatabaseStorage implements IStorage {
         tags: ["IVF", "ICSI"],
         displayOrder: 15,
       },
+      {
+        id: "fertility-nutrition",
+        title: "Nutrition and Fertility",
+        summary: "How diet and nutrition can impact fertility and IVF success rates",
+        url: "https://www.ivf.com.au/blog/nutrition-and-fertility",
+        category: "Nutrition",
+        tags: ["Nutrition", "Fertility", "IVF"],
+        displayOrder: 16,
+      },
     ];
 
-    // Check if articles already exist
-    const existing = await db.select().from(communityArticles).limit(1);
+    // Check existing articles count
+    const existing = await db.select().from(communityArticles);
+    const existingIds = new Set<string>(existing.map((a: CommunityArticle) => a.id));
     
-    if (existing.length === 0) {
-      // Insert all articles
+    // Only insert articles that don't exist
+    const articlesToInsert = articles.filter(article => !existingIds.has(article.id));
+    
+    if (articlesToInsert.length > 0) {
       try {
-        await db.insert(communityArticles).values(articles);
-        console.log(`[Storage] Seeded ${articles.length} community articles`);
+        await db.insert(communityArticles).values(articlesToInsert);
+        console.log(`[Storage] Seeded ${articlesToInsert.length} new community articles (${existing.length} already existed, ${articles.length} total expected)`);
       } catch (error: any) {
         // If articles already exist (race condition), that's fine
         if (error?.code !== '23505') { // PostgreSQL unique violation
@@ -2062,6 +2128,8 @@ export class DatabaseStorage implements IStorage {
         }
         console.log(`[Storage] Community articles already seeded`);
       }
+    } else {
+      console.log(`[Storage] All ${articles.length} community articles already exist`);
     }
   }
 

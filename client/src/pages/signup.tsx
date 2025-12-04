@@ -23,11 +23,13 @@ const signupSchema = z.object({
   firstName: z.string().min(1, "First name is required").max(50, "First name must be 50 characters or less"),
   lastName: z.string().min(1, "Last name is required").max(50, "Last name must be 50 characters or less"),
   email: z.string().email("Must be a valid email address"),
-  phoneNumber: z.string().optional().refine((val) => {
+  phoneNumber: z.string().optional().or(z.literal("")).refine((val) => {
+    // Allow empty string or undefined
     if (!val || val.trim() === "") return true;
-    const phoneRegex = /^[\d\s\+\-\(\)]+$/;
-    return phoneRegex.test(val) && val.replace(/\D/g, '').length >= 10;
-  }, "Please enter a valid phone number"),
+    // If provided, validate the format - only digits, max 15 digits
+    const digitsOnly = val.replace(/\D/g, '');
+    return digitsOnly.length >= 10 && digitsOnly.length <= 15;
+  }, "Please enter a valid phone number (10-15 digits)"),
   dateOfBirth: z.string().refine((val) => {
     const date = new Date(val);
     const today = new Date();
@@ -85,7 +87,7 @@ export default function Signup() {
           password: data.password,
           firstName: data.firstName,
           lastName: data.lastName,
-          phoneNumber: data.phoneNumber || null,
+          phoneNumber: data.phoneNumber && data.phoneNumber.trim() !== "" ? data.phoneNumber.trim() : null,
           dateOfBirth: data.dateOfBirth,
         }),
       });
@@ -205,10 +207,18 @@ export default function Signup() {
                       <FormControl>
                         <Input
                           type="tel"
-                          placeholder="Enter your phone number"
+                          placeholder="Enter your phone number (10-15 digits)"
                           className="rounded-xl"
                           data-testid="input-phone"
+                          maxLength={15}
                           {...field}
+                          onChange={(e) => {
+                            // Only allow digits
+                            const value = e.target.value.replace(/\D/g, '');
+                            if (value.length <= 15) {
+                              field.onChange(value);
+                            }
+                          }}
                         />
                       </FormControl>
                       <FormMessage />

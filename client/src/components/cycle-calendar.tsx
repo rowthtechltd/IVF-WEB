@@ -83,9 +83,40 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<DaySummary | null>(null);
 
-  const { data: appointments = [] } = useQuery<Appointment[]>({
+  const { data: rawAppointments = [] } = useQuery<Appointment[]>({
     queryKey: ["/api/appointments/upcoming"],
   });
+
+  // Deduplicate appointments - use Set to track unique IDs
+  const appointments = useMemo(() => {
+    if (!rawAppointments || rawAppointments.length === 0) return [];
+    
+    const seenIds = new Set<string>();
+    const unique: Appointment[] = [];
+    
+    for (const apt of rawAppointments) {
+      if (!seenIds.has(apt.id)) {
+        seenIds.add(apt.id);
+        unique.push(apt);
+      }
+    }
+    
+    // If still duplicates by content (different IDs but same data), deduplicate by title+date+location
+    const seenKeys = new Set<string>();
+    const final: Appointment[] = [];
+    
+    for (const apt of unique) {
+      const aptDate = apt.date instanceof Date ? apt.date : new Date(apt.date);
+      const key = `${apt.title}|${aptDate.getTime()}|${apt.location || ''}`;
+      
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        final.push(apt);
+      }
+    }
+    
+    return final;
+  }, [rawAppointments]);
 
   const { data: milestones = [] } = useQuery<Milestone[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "/milestones"] : [],
@@ -119,17 +150,22 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
 
   const getCycleDay = (date: Date) => {
     if (!activeCycle) return null;
+    
     const start = startOfDay(new Date(activeCycle.startDate));
     const target = startOfDay(date);
+    
+    // Don't calculate cycle day for dates before cycle start
     if (target < start) return null;
 
     const diff =
       Math.floor((target.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
 
+    // Check if date is within cycle bounds
     if (activeCycle.endDate) {
       const end = startOfDay(new Date(activeCycle.endDate));
       if (target > end) return null;
     } else {
+      // For cycles without end date, allow dates within estimated length + buffer
       const estimatedLength = getEstimatedCycleLength(activeCycle.type);
       if (estimatedLength && diff > estimatedLength + 7) {
         return null;
@@ -175,6 +211,7 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
     const dayMilestones = milestones.filter((milestone) =>
       isSameDay(milestone.date, date),
     );
+    // Show ALL events including doctor_visit events
     const dayEvents = events.filter((event) => isSameDay(event.date, date));
     const daySymptoms = symptoms.filter((symptom) => isSameDay(symptom.date, date));
 
@@ -360,30 +397,30 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={previousMonth}
-              className="h-8 w-8"
-              data-testid="button-prev-month"
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={previousMonth}
+          className="h-8 w-8"
+          data-testid="button-prev-month"
               type="button"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
             <div className="text-sm font-medium min-w-[120px] text-center">
-              {monthName}
+          {monthName}
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={nextMonth}
-              className="h-8 w-8"
-              data-testid="button-next-month"
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={nextMonth}
+          className="h-8 w-8"
+          data-testid="button-next-month"
               type="button"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
         </div>
 
         {!hasActiveCycle && (
@@ -393,84 +430,84 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-7 gap-1 mb-2">
-          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-            <div
-              key={day}
-              className="text-center text-xs font-medium text-muted-foreground"
-            >
-              {day}
-            </div>
-          ))}
-        </div>
+      <div className="grid grid-cols-7 gap-1 mb-2">
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
+          <div
+            key={day}
+            className="text-center text-xs font-medium text-muted-foreground"
+          >
+            {day}
+          </div>
+        ))}
+      </div>
 
         <div className="grid grid-cols-7 gap-1" data-testid="calendar-grid">
-          {days.map((dayData, index) => {
-            if (!dayData) {
-              return <div key={`empty-${index}`} className="aspect-square" />;
-            }
+        {days.map((dayData, index) => {
+          if (!dayData) {
+            return <div key={`empty-${index}`} className="aspect-square" />;
+          }
 
-            return (
-              <button
-                key={dayData.day}
+          return (
+            <button
+              key={dayData.day}
                 type="button"
                 onClick={() => openSummary(dayData.date, dayData.cycleDay)}
-                className={`
-                  aspect-square rounded-lg text-xs font-medium relative
+              className={`
+                aspect-square rounded-lg text-xs font-medium relative
                   transition-colors flex flex-col items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80
                   ${dayData.isToday ? "bg-primary text-primary-foreground" : "hover:bg-accent"}
                 `}
                 aria-label={`View details for ${dayData.day} ${monthName}`}
-                data-testid={`calendar-day-${dayData.day}`}
-              >
-                <span className="text-xs">{dayData.day}</span>
-
-                {dayData.cycleDay && (
+              data-testid={`calendar-day-${dayData.day}`}
+            >
+              <span className="text-xs">{dayData.day}</span>
+              
+              {dayData.cycleDay && (
                   <span className="text-[10px] font-semibold text-primary mt-0.5">
                     Day {dayData.cycleDay}
-                  </span>
-                )}
+                </span>
+              )}
 
-                <div className="flex gap-0.5 mt-0.5">
+              <div className="flex gap-0.5 mt-0.5">
                   {dayData.hasLoggedData && (
                     <div
                       className="w-1.5 h-1.5 rounded-full bg-emerald-500"
                       data-testid={`log-indicator-${dayData.day}`}
                     />
                   )}
-                  {dayData.hasAppointment && (
+                {dayData.hasAppointment && (
                     <div
                       className="w-1.5 h-1.5 rounded-full bg-sky-500"
                       data-testid={`appointment-indicator-${dayData.day}`}
                     />
-                  )}
-                  {dayData.hasMilestone && (
+                )}
+                {dayData.hasMilestone && (
                     <div
                       className="w-1.5 h-1.5 rounded-full bg-red-500"
                       data-testid={`milestone-indicator-${dayData.day}`}
                     />
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
 
         <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground justify-center">
           <div className="flex items-center gap-1">
             <div className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>Logged data</span>
           </div>
-          <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1">
             <div className="w-2 h-2 rounded-full bg-sky-500" />
-            <span>Appointment</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-2 h-2 rounded-full bg-red-500" />
-            <span>Milestone</span>
-          </div>
+          <span>Appointment</span>
         </div>
-      </Card>
+        <div className="flex items-center gap-1">
+            <div className="w-2 h-2 rounded-full bg-red-500" />
+          <span>Milestone</span>
+        </div>
+      </div>
+    </Card>
 
       <Dialog
         open={!!selectedDay}
@@ -488,7 +525,9 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
                 <DialogDescription>
                   {selectedDay.cycleDay
                     ? `Cycle Day ${selectedDay.cycleDay}`
-                    : "No active cycle data for this date yet."}
+                    : activeCycle
+                    ? "No active cycle data for this date yet."
+                    : "No active cycle."}
                 </DialogDescription>
               </DialogHeader>
 

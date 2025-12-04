@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { z } from "zod";
 import { storage } from "./storage";
-import { setupAuth, isAuthenticated, getSupabaseClient, deleteSupabaseUser } from "./supabaseAuth";
+import { setupAuth, isAuthenticated, getSupabaseClient, getSupabaseAdminClient, deleteSupabaseUser } from "./supabaseAuth";
 import { generateChatResponse, generateCycleInsight } from "./openai";
 import { notifyDoctorOfAppointment, notifyPatientOfAppointment } from "./notifications";
 import { generateCycleSummaryHTML, generateCycleSummaryCSV, generateCycleSummaryPDF } from "./reportGenerator";
@@ -66,7 +66,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     password: z.string().min(6),
     firstName: z.string().optional(),
     lastName: z.string().optional(),
-    phoneNumber: z.string().optional(),
+    phoneNumber: z.union([z.string(), z.null(), z.literal("")]).optional().refine((val) => {
+      // Allow empty string, null, or undefined
+      if (val === null || val === undefined || val === "") {
+        return true;
+      }
+      // If provided, validate: only digits, 10-15 digits
+      if (typeof val === "string") {
+        const digitsOnly = val.replace(/\D/g, '');
+        return digitsOnly.length >= 10 && digitsOnly.length <= 15;
+      }
+      return false;
+    }, "Phone number must be 10-15 digits").transform((val) => {
+      // Convert empty string, null, or undefined to null
+      if (val === null || val === undefined || val === "") {
+        return null;
+      }
+      // If it's a string, extract only digits and return null if empty after processing
+      if (typeof val === "string") {
+        const digitsOnly = val.replace(/\D/g, '');
+        return digitsOnly === "" ? null : digitsOnly;
+      }
+      return null;
+    }),
     dateOfBirth: z.string().optional(),
   });
 
@@ -108,8 +130,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { email, password, firstName, lastName, phoneNumber, dateOfBirth } =
         signupSchema.parse(req.body);
-      const supabase = getSupabaseClient();
+      
       console.log("[Signup] Attempting to sign up with email:", email);
+      
+      // Check if email already exists in database
+      const existingUser = await storage.getUserByEmail(email);
+      if (existingUser) {
+        console.log("[Signup] Email already exists in database:", email);
+        return res.status(400).json({ 
+          message: "This email is already in use. Please log in or use another email." 
+        });
+      }
+
+      // Check if email already exists in Supabase Auth using admin client
+      try {
+        const supabaseAdmin = getSupabaseAdminClient();
+        const { data: authUsers, error: listError } = await supabaseAdmin.auth.admin.listUsers();
+        
+        if (!listError && authUsers) {
+          const emailExists = authUsers.users.some(user => 
+            user.email?.toLowerCase() === email.toLowerCase()
+          );
+          
+          if (emailExists) {
+            console.log("[Signup] Email already exists in Supabase Auth:", email);
+            return res.status(400).json({ 
+              message: "This email is already in use. Please log in or use another email." 
+            });
+          }
+        }
+      } catch (adminError) {
+        // If admin client check fails, continue with signup attempt
+        // Supabase signUp will catch duplicate emails
+        console.warn("[Signup] Could not check Supabase Auth for existing email, proceeding with signup:", adminError);
+      }
+
+      const supabase = getSupabaseClient();
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -124,6 +180,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       if (error) {
+        // Check if error is related to duplicate email
+        if (error.message.includes("already registered") || 
+            error.message.includes("already exists") ||
+            error.message.includes("User already registered")) {
+          return res.status(400).json({ 
+            message: "This email is already in use. Please log in or use another email." 
+          });
+        }
         return res.status(400).json({ message: error.message });
       }
 
@@ -152,10 +216,177 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.id;
       const user = await storage.getUser(userId);
-      res.json(user);
+      
+      // Fetch user metadata from Supabase to get phone number
+      const supabaseAdmin = getSupabaseAdminClient();
+      const { data: { user: supabaseUser }, error: supabaseError } = await supabaseAdmin.auth.admin.getUserById(userId);
+      
+      if (supabaseError) {
+        console.error("[GET /api/auth/user] Supabase user fetch error:", supabaseError);
+        // Continue with DB user if Supabase fetch fails
+      }
+      
+      // Include phone from user_metadata if it exists
+      const responseUser: any = { ...user };
+      if (supabaseUser?.user_metadata?.phone !== undefined) {
+        responseUser.phone = supabaseUser.user_metadata.phone;
+      }
+      
+      res.json(responseUser);
     } catch (error) {
       console.error("Error fetching user:", error);
       res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  app.patch("/api/auth/user", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const updateData = req.body;
+      
+      console.log("[PATCH /api/auth/user] Received update data:", JSON.stringify(updateData));
+
+      // Validate and sanitize update data - only allow fields that exist in users table
+      const allowedFields = ['firstName', 'lastName', 'email', 'age', 'location', 'treatmentType', 'clinicName'];
+      const sanitizedData: any = {};
+      
+      for (const field of allowedFields) {
+        if (updateData[field] !== undefined) {
+          sanitizedData[field] = updateData[field];
+        }
+      }
+      
+      console.log("[PATCH /api/auth/user] Sanitized data for DB:", JSON.stringify(sanitizedData));
+
+      // Update user profile in database
+      const updatedUser = await storage.updateUserProfile(userId, sanitizedData);
+
+      // Update Supabase auth metadata and email using admin API
+      const supabaseAdmin = getSupabaseAdminClient();
+      const updateMetadata: any = {};
+      
+      // Get current user metadata to preserve existing fields
+      const { data: currentUser, error: getUserError } = await supabaseAdmin.auth.admin.getUserById(userId);
+      if (getUserError) {
+        console.error("[PATCH /api/auth/user] Error fetching current user:", getUserError);
+      }
+      
+      // Merge existing metadata with new updates
+      const existingMetadata = currentUser?.user?.user_metadata || {};
+      
+      if (sanitizedData.firstName !== undefined) {
+        updateMetadata.firstName = sanitizedData.firstName;
+      } else if (existingMetadata.firstName !== undefined) {
+        updateMetadata.firstName = existingMetadata.firstName;
+      }
+      
+      if (sanitizedData.lastName !== undefined) {
+        updateMetadata.lastName = sanitizedData.lastName;
+      } else if (existingMetadata.lastName !== undefined) {
+        updateMetadata.lastName = existingMetadata.lastName;
+      }
+      
+      // Store phone in user_metadata if provided (users table doesn't have phone field)
+      if (updateData.phone !== undefined) {
+        // Validate phone number: only digits, 10-15 digits
+        if (updateData.phone === null || updateData.phone === "") {
+          updateMetadata.phone = null;
+        } else {
+          const phoneStr = String(updateData.phone);
+          const digitsOnly = phoneStr.replace(/\D/g, '');
+          if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+            return res.status(400).json({ 
+              message: "Phone number must be 10-15 digits" 
+            });
+          }
+          updateMetadata.phone = digitsOnly;
+        }
+      } else if (existingMetadata.phone !== undefined) {
+        updateMetadata.phone = existingMetadata.phone;
+      }
+
+      // Update Supabase user metadata and email using admin API
+      const { data: authUpdateData, error: authUpdateError } = await supabaseAdmin.auth.admin.updateUserById(
+        userId,
+        {
+          email: sanitizedData.email || currentUser?.user?.email,
+          user_metadata: updateMetadata,
+        }
+      );
+
+      if (authUpdateError) {
+        console.error("[PATCH /api/auth/user] Supabase auth update error:", authUpdateError);
+        return res.status(500).json({ message: authUpdateError.message });
+      }
+
+      // Fetch the updated user from database to ensure we return the latest data
+      const finalUser = await storage.getUser(userId);
+      
+      // Return updated user with phone from auth metadata
+      const responseUser: any = { ...finalUser };
+      // Get phone from the updated auth metadata
+      if (authUpdateData?.user?.user_metadata?.phone !== undefined) {
+        (responseUser as any).phone = authUpdateData.user.user_metadata.phone;
+      }
+      
+      console.log("[PATCH /api/auth/user] Returning updated user:", JSON.stringify(responseUser));
+
+      res.json(responseUser);
+    } catch (error: any) {
+      console.error("Error updating user:", error);
+      res.status(400).json({ message: error.message || "Failed to update user" });
+    }
+  });
+
+  // Change password endpoint
+  app.post("/api/auth/change-password", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const { currentPassword, newPassword } = req.body;
+
+      if (!currentPassword || !newPassword) {
+        return res.status(400).json({ message: "Current password and new password are required" });
+      }
+
+      if (newPassword.length < 8) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+
+      // Verify current password by attempting to sign in
+      const supabase = getSupabaseClient();
+      const userEmail = req.user.email;
+      
+      console.log("[Change Password] Verifying current password for user:", userId);
+      const { data: verifyData, error: verifyError } = await supabase.auth.signInWithPassword({
+        email: userEmail,
+        password: currentPassword,
+      });
+
+      if (verifyError || !verifyData.user) {
+        console.error("[Change Password] Current password verification failed:", verifyError);
+        return res.status(400).json({ message: "Current password is incorrect" });
+      }
+
+      // Update password using admin API
+      const supabaseAdmin = getSupabaseAdminClient();
+      console.log("[Change Password] Updating password for user:", userId);
+      const { data: updateData, error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+        userId,
+        {
+          password: newPassword,
+        }
+      );
+
+      if (updateError) {
+        console.error("[Change Password] Password update error:", updateError);
+        return res.status(500).json({ message: updateError.message || "Failed to update password" });
+      }
+
+      console.log("[Change Password] Password updated successfully for user:", userId);
+      res.json({ message: "Password updated successfully" });
+    } catch (error: any) {
+      console.error("[Change Password] Error:", error);
+      res.status(500).json({ message: error.message || "Failed to change password" });
     }
   });
 
@@ -970,6 +1201,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const appointmentData = insertAppointmentSchema.parse(payload);
+      
+      // storage.createAppointment will check for duplicates and return existing if found
+      // This is the single source of truth for duplicate prevention
       const appointment = await storage.createAppointment(appointmentData);
       res.json(appointment);
     } catch (error) {
@@ -1019,11 +1253,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/doctors", async (req, res) => {
     try {
-      const doctorData = insertDoctorSchema.parse(req.body);
+      const rawData = req.body;
+      
+      // Validate and sanitize phone number if provided
+      if (rawData.phone !== undefined && rawData.phone !== null) {
+        if (rawData.phone === "") {
+          rawData.phone = null;
+        } else {
+          const digitsOnly = String(rawData.phone).replace(/\D/g, '');
+          if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+            return res.status(400).json({ 
+              message: "Phone number must be 10-15 digits" 
+            });
+          }
+          rawData.phone = digitsOnly;
+        }
+      }
+      
+      const doctorData = insertDoctorSchema.parse(rawData);
       const doctor = await storage.createDoctor(doctorData);
       res.json(doctor);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error creating doctor:", error);
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid doctor data", errors: error.errors });
+      }
       res.status(500).json({ message: "Failed to create doctor" });
     }
   });
@@ -1033,9 +1287,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       console.log(`[PATCH /api/doctors/:id] Route hit with id: ${req.params.id}`);
       const { id } = req.params;
+      
+      // Validate phone number if provided in update
+      const updateData = { ...req.body };
+      if (updateData.phone !== undefined) {
+        if (updateData.phone === null || updateData.phone === "") {
+          updateData.phone = null;
+        } else {
+          const digitsOnly = String(updateData.phone).replace(/\D/g, '');
+          if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+            return res.status(400).json({ 
+              message: "Phone number must be 10-15 digits" 
+            });
+          }
+          updateData.phone = digitsOnly;
+        }
+      }
+      
       // Note: In a production app, you'd check if user created the doctor or is admin
       // For now, we'll allow any authenticated user to edit
-      const doctor = await storage.updateDoctor(id, req.body);
+      const doctor = await storage.updateDoctor(id, updateData);
       console.log(`[PATCH /api/doctors/:id] Successfully updated doctor: ${id}`);
       res.json(doctor);
     } catch (error: any) {

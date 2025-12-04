@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Search, BookOpen, Clock, ArrowLeft, Bookmark, BookmarkCheck } from "lucide-react";
 import { 
   getAllArticles, 
@@ -114,8 +113,8 @@ export default function EducationPage() {
         </div>
 
         {/* Categories */}
-        <Tabs value={selectedCategory} onValueChange={setSelectedCategory} className="mb-6">
-          <div className="w-full overflow-x-auto overflow-y-hidden pb-3 -mx-4 px-4 scrollbar-hide">
+        <Tabs value={selectedCategory} onValueChange={setSelectedCategory} className="mb-6 -mx-4">
+          <div className="w-full overflow-x-auto overflow-y-hidden pb-3 px-4 scrollbar-hide">
             <TabsList className="flex w-max gap-1 whitespace-nowrap justify-start">
               <TabsTrigger value="all" data-testid="tab-category-all" className="flex-shrink-0">
                 All
@@ -144,7 +143,7 @@ export default function EducationPage() {
                 </CardContent>
               </Card>
             ) : (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {filteredArticles.map((article) => (
                   <ArticleCard key={article.id} article={article} />
                 ))}
@@ -158,28 +157,20 @@ export default function EducationPage() {
 }
 
 function ArticleCard({ article }: { article: EducationArticleData }) {
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  // Ensure slug exists and is valid
+  if (!article.slug || typeof article.slug !== 'string') {
+    console.warn('Article missing valid slug:', article);
+    return null;
+  }
 
-  const handleArticleClick = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setShowConfirmDialog(true);
-  };
-
-  const handleConfirmExternal = () => {
-    // For now, if article has externalUrl, use it; otherwise use slug-based URL
-    // TODO: Add externalUrl field to article data structure
-    const externalUrl = (article as any).externalUrl || `https://example.com/articles/${article.slug}`;
-    window.open(externalUrl, '_blank', 'noopener,noreferrer');
-    setShowConfirmDialog(false);
-  };
+  const articlePath = `/education/${article.slug}`;
 
   return (
-    <>
-      <div onClick={handleArticleClick} className="block">
-        <Card 
-          className="hover:shadow-md transition-shadow cursor-pointer"
-          data-testid={`card-article-${article.slug}`}
-        >
+    <Link href={articlePath} className="block">
+      <Card 
+        className="hover:shadow-md transition-shadow cursor-pointer"
+        data-testid={`card-article-${article.slug}`}
+      >
         <CardHeader className="p-4">
           <div className="flex items-start justify-between">
             <div className="flex-1">
@@ -217,27 +208,7 @@ function ArticleCard({ article }: { article: EducationArticleData }) {
           </div>
         </CardHeader>
       </Card>
-      </div>
-
-      <Dialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Open External Article</DialogTitle>
-            <DialogDescription>
-              You are leaving Bloom to view an external article. This will open in a new browser tab.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowConfirmDialog(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleConfirmExternal}>
-              Continue
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    </Link>
   );
 }
 

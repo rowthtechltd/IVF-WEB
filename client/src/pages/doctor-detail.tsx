@@ -33,17 +33,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import type { Doctor, DoctorReview } from "@shared/schema";
-import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
-
-const containerStyle = {
-  width: '100%',
-  height: '300px'
-};
-
-const center = {
-  lat: -33.8688,
-  lng: 151.2093
-};
+// Google Maps is now loaded via iframe, no API key needed
 
 export default function DoctorDetail() {
   const [, params] = useRoute("/doctors/:id");
@@ -55,7 +45,7 @@ export default function DoctorDetail() {
   const [reviewSort, setReviewSort] = useState<"recent" | "best" | "worst">("recent");
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [showCreateDoctorDialog, setShowCreateDoctorDialog] = useState(false);
-  const [reviewRating, setReviewRating] = useState<number>(5);
+  const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewPrice, setReviewPrice] = useState<string>("");
   const [reviewTreatmentType, setReviewTreatmentType] = useState<string>("");
@@ -98,11 +88,18 @@ export default function DoctorDetail() {
     qualifications: ""
   });
 
-  const { isLoaded } = useJsApiLoader({
-    id: 'google-map-script',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
-    libraries: ['maps', 'places'], // Must match the libraries used in doctors.tsx
-  });
+  // Helper function to get the map URL for the doctor's location
+  const getMapUrl = (doctor: Doctor) => {
+    // Combine address and location for better results
+    const address = doctor.address 
+      ? `${doctor.address}, ${doctor.location || ''}`.trim().replace(/,\s*$/, '')
+      : doctor.location || '';
+    if (!address) return null;
+    // Use embed format that works without API key
+    // Format: https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d... (complex)
+    // Simpler format that should work:
+    return `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed&hl=en&z=14`;
+  };
 
   // Get current user ID
   useEffect(() => {
@@ -142,7 +139,7 @@ export default function DoctorDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/doctors", doctorId] });
       queryClient.invalidateQueries({ queryKey: ["/api/doctors"] });
       setShowReviewForm(false);
-      setReviewRating(5);
+      setReviewRating(0);
       setReviewComment("");
       setReviewPrice("");
       setReviewTreatmentType("");
@@ -193,6 +190,14 @@ export default function DoctorDetail() {
   });
 
   const handleSubmitReview = () => {
+    if (!reviewRating || reviewRating === 0) {
+      toast({
+        title: "Missing Information",
+        description: "Please select a rating",
+        variant: "destructive",
+      });
+      return;
+    }
     if (!reviewComment.trim()) {
       toast({
         title: "Missing Information",
@@ -267,23 +272,8 @@ export default function DoctorDetail() {
       };
       await apiRequest("POST", "/api/events", eventData);
 
-      if (activeCycle?.id) {
-        const appointmentDate = new Date(data.date);
-        if (data.time) {
-          const [hours, minutes] = data.time.split(":");
-          appointmentDate.setHours(Number(hours), Number(minutes), 0, 0);
-        }
-
-        await apiRequest("POST", "/api/appointments", {
-          cycleId: activeCycle.id,
-          type: "doctor_visit",
-          title: `Appointment with ${doctor?.name}`,
-          date: appointmentDate.toISOString(),
-          location: doctor?.location || doctor?.address || null,
-          doctorName: doctor?.name || null,
-          notes: data.notes || null,
-        });
-      }
+      // Events are created only in the events table, not in appointments
+      // Appointments should be created separately if needed
     },
     onSuccess: () => {
       toast({
@@ -386,7 +376,7 @@ export default function DoctorDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/doctors", doctorId] });
       queryClient.invalidateQueries({ queryKey: ["/api/doctors"] });
       setEditingReviewId(null);
-      setReviewRating(5);
+      setReviewRating(0);
       setReviewComment("");
       setReviewAnonymous(false);
     },
@@ -466,7 +456,16 @@ export default function DoctorDetail() {
   };
 
   const handleUpdateReview = () => {
-    if (!editingReviewId || !reviewComment.trim()) {
+    if (!editingReviewId) return;
+    if (!reviewRating || reviewRating === 0) {
+      toast({
+        title: "Missing Information",
+        description: "Please select a rating",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!reviewComment.trim()) {
       toast({
         title: "Missing Information",
         description: "Please write a review comment",
@@ -486,19 +485,6 @@ export default function DoctorDetail() {
     deleteReviewMutation.mutate(reviewId);
   };
 
-  const getDoctorCoordinates = (doctor: Doctor) => {
-    const coordinates = {
-      "Sydney CBD": { lat: -33.8688, lng: 151.2093 },
-      "Bondi Junction": { lat: -33.8916, lng: 151.2473 },
-      "Parramatta": { lat: -33.8175, lng: 151.0021 },
-      "North Sydney": { lat: -33.8403, lng: 151.2065 },
-      "Chatswood": { lat: -33.7965, lng: 151.1806 },
-      "Liverpool": { lat: -33.9249, lng: 150.9258 },
-      "Blacktown": { lat: -33.7715, lng: 150.9106 },
-      "Hornsby": { lat: -33.7055, lng: 151.0994 },
-    };
-    return coordinates[doctor.location as keyof typeof coordinates] || center;
-  };
 
   // Sort reviews
   const sortedReviews = [...reviews].sort((a, b) => {
@@ -572,8 +558,8 @@ export default function DoctorDetail() {
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between mb-1">
                 <h1 className="text-xl font-bold text-foreground break-words" data-testid="doctor-detail-name">
-                  {doctor.name}
-                </h1>
+                {doctor.name}
+              </h1>
                 {currentUserId && (
                   <div className="flex gap-2 ml-2 flex-shrink-0">
                     <Button
@@ -822,30 +808,44 @@ export default function DoctorDetail() {
       </div>
 
       {/* Map */}
-      {isLoaded && doctor.location && (
+      {(() => {
+        const mapUrl = getMapUrl(doctor);
+        const searchUrl = doctor.address || doctor.location 
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(doctor.address || doctor.location || '')}`
+          : null;
+        
+        if (!mapUrl || !searchUrl) return null;
+        
+        return (
         <div className="px-6 mb-6">
           <Card className="rounded-2xl overflow-hidden border-2 border-gray-200">
-            <GoogleMap
-              mapContainerStyle={containerStyle}
-              center={getDoctorCoordinates(doctor)}
-              zoom={14}
-              options={{
-                disableDefaultUI: true,
-                zoomControl: true,
-                styles: [
-                  {
-                    featureType: "all",
-                    elementType: "all",
-                    stylers: [{ saturation: -100 }]
-                  }
-                ]
-              }}
+              <div className="relative" style={{ height: '300px' }}>
+                <iframe
+                  src={mapUrl}
+                  width="100%"
+                  height="100%"
+                  style={{ border: 0 }}
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  title={`Map showing location of ${doctor.name}`}
+                />
+                {/* Fallback overlay link in case iframe doesn't load */}
+                <a
+                  href={searchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute bottom-3 right-3 bg-white hover:bg-gray-50 px-3 py-2 rounded-lg shadow-md text-sm text-primary hover:underline flex items-center gap-2 transition-colors"
+                  style={{ zIndex: 10 }}
             >
-              <Marker position={getDoctorCoordinates(doctor)} />
-            </GoogleMap>
+                  <MapPin className="w-4 h-4" />
+                  Open in Google Maps
+                </a>
+              </div>
           </Card>
         </div>
-      )}
+        );
+      })()}
 
       {/* Bio and Qualifications */}
       {(doctor.bio || doctor.qualifications) && (
@@ -1034,7 +1034,7 @@ export default function DoctorDetail() {
                     </div>
                   </DialogContent>
                 </Dialog>
-                <Dialog open={showReviewForm} onOpenChange={setShowReviewForm}>
+              <Dialog open={showReviewForm} onOpenChange={setShowReviewForm}>
                 <DialogTrigger asChild>
                   <Button 
                     size="sm"
@@ -1052,7 +1052,7 @@ export default function DoctorDetail() {
                   </DialogHeader>
                   <div className="space-y-4 mt-4">
                     <div>
-                      <Label className="text-sm font-medium">Rating</Label>
+                      <Label className="text-sm font-medium">Rating <span className="text-red-500">*</span></Label>
                       <div className="flex items-center space-x-2 mt-2">
                         {[1, 2, 3, 4, 5].map((rating) => (
                           <button
@@ -1063,17 +1063,21 @@ export default function DoctorDetail() {
                           >
                             <Star
                               size={28}
-                              className={rating <= reviewRating ? "text-yellow-400 fill-current" : "text-gray-300"}
+                              className={reviewRating > 0 && rating <= reviewRating ? "text-yellow-400 fill-current" : "text-gray-300"}
                             />
                           </button>
                         ))}
-                        <span className="ml-2 text-sm text-gray-600">{reviewRating} out of 5</span>
+                        {reviewRating > 0 ? (
+                          <span className="ml-2 text-sm text-gray-600">{reviewRating} out of 5</span>
+                        ) : (
+                          <span className="ml-2 text-sm text-gray-400">Select a rating</span>
+                        )}
                       </div>
                     </div>
                     
                     <div>
                       <Label htmlFor="review-comment" className="text-sm font-medium">
-                        Your Review
+                        Your Review <span className="text-red-500">*</span>
                       </Label>
                       <Textarea
                         id="review-comment"
@@ -1211,9 +1215,9 @@ export default function DoctorDetail() {
                     <div className="flex flex-col items-end gap-2 flex-shrink-0">
                       <div className="flex items-center gap-1.5 text-xs text-gray-500">
                         <Calendar size={14} className="flex-shrink-0 text-gray-400" />
-                        <span className="whitespace-nowrap" data-testid={`review-date-${review.id}`}>
-                          {formatDate(review.createdAt)}
-                        </span>
+                      <span className="whitespace-nowrap" data-testid={`review-date-${review.id}`}>
+                        {formatDate(review.createdAt)}
+                      </span>
                       </div>
                       {currentUserId && review.userId === currentUserId && (
                         <div className="flex gap-1">
@@ -1246,7 +1250,7 @@ export default function DoctorDetail() {
                       {review.comment}
                     </p>
                   )}
-
+                  
                   {/* Price, Treatment Type, and Anonymous Badges */}
                   {(review.price || review.treatmentType || review.anonymous) && (
                     <div className="flex flex-wrap gap-2 mb-3">
@@ -1260,7 +1264,7 @@ export default function DoctorDetail() {
                           {review.treatmentType}
                         </Badge>
                       )}
-                      {review.anonymous && (
+                  {review.anonymous && (
                         <Badge variant="outline" className="text-xs font-medium px-3 py-1 bg-gray-50 border-gray-300 text-gray-500 italic whitespace-nowrap">
                           Posted anonymously
                         </Badge>
@@ -1500,7 +1504,7 @@ export default function DoctorDetail() {
           </DialogHeader>
           <div className="space-y-4 mt-4">
             <div>
-              <Label className="text-sm font-medium">Rating</Label>
+              <Label className="text-sm font-medium">Rating <span className="text-red-500">*</span></Label>
               <div className="flex items-center space-x-2 mt-2">
                 {[1, 2, 3, 4, 5].map((rating) => (
                   <button
@@ -1511,17 +1515,21 @@ export default function DoctorDetail() {
                   >
                     <Star
                       size={28}
-                      className={rating <= reviewRating ? "text-yellow-400 fill-current" : "text-gray-300"}
+                      className={reviewRating > 0 && rating <= reviewRating ? "text-yellow-400 fill-current" : "text-gray-300"}
                     />
                   </button>
                 ))}
-                <span className="ml-2 text-sm text-gray-600">{reviewRating} out of 5</span>
+                {reviewRating > 0 ? (
+                  <span className="ml-2 text-sm text-gray-600">{reviewRating} out of 5</span>
+                ) : (
+                  <span className="ml-2 text-sm text-gray-400">Select a rating</span>
+                )}
               </div>
             </div>
             
             <div>
               <Label htmlFor="edit-review-comment" className="text-sm font-medium">
-                Your Review
+                Your Review <span className="text-red-500">*</span>
               </Label>
               <Textarea
                 id="edit-review-comment"

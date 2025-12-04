@@ -63,6 +63,22 @@ export default function AddDoctor() {
       });
       return;
     }
+    
+    // Validate phone number if provided
+    if (formData.phone && formData.phone.trim() !== "") {
+      const digitsOnly = formData.phone.replace(/\D/g, '');
+      if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+        toast({
+          title: "Invalid Phone Number",
+          description: "Phone number must be 10-15 digits",
+          variant: "destructive",
+        });
+        return;
+      }
+      // Update formData with digits-only phone number
+      formData.phone = digitsOnly;
+    }
+    
     mutation.mutate(formData);
   };
 
@@ -221,13 +237,27 @@ export default function AddDoctor() {
                 <Phone className="absolute left-3 top-3 text-gray-400" size={16} />
                 <Input
                   id="phone"
+                  type="tel"
                   value={formData.phone}
-                  onChange={(e) => handleInputChange("phone", e.target.value)}
-                  placeholder="(02) 9123 4567"
+                  maxLength={15}
+                  onChange={(e) => {
+                    // Only allow digits, max 15 characters
+                    const value = e.target.value.replace(/\D/g, '');
+                    if (value.length <= 15) {
+                      handleInputChange("phone", value);
+                    }
+                  }}
+                  placeholder="Enter phone number (10-15 digits)"
                   className="pl-10 bg-white border-2 border-gray-300 rounded-xl focus:border-black"
                   data-testid="input-phone"
                 />
               </div>
+              {formData.phone && formData.phone.length > 0 && formData.phone.length < 10 && (
+                <p className="text-xs text-muted-foreground mt-1">Phone number must be at least 10 digits</p>
+              )}
+              {formData.phone && formData.phone.length > 15 && (
+                <p className="text-xs text-destructive mt-1">Phone number must be 15 digits or less</p>
+              )}
             </div>
 
             <div>
