@@ -892,11 +892,10 @@ export default function DoctorDetail() {
         return (
         <div className="px-6 mb-6">
           <Card className="rounded-2xl overflow-hidden border-2 border-gray-200">
-              <div className="relative" style={{ height: '300px' }}>
+              <div className="relative h-[320px]">
                 <iframe
                   src={mapUrl}
-                  width="100%"
-                  height="100%"
+                  className="w-full h-full block"
                   style={{ border: 0 }}
                   allowFullScreen
                   loading="lazy"
