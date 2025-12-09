@@ -18,12 +18,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Calendar } from "@/components/ui/calendar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy, Droplet, Scan, Scissors } from "lucide-react";
+import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy, Droplet, Scan, Scissors, ClipboardList } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import type { Cycle, Medication, Symptom, Appointment, TestResult, Milestone, Event } from "@shared/schema";
-import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay } from "@/lib/cycleUtils";
 import { loadMedicationData, getMedicationInfo, getMedicationInfoById, createMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
 
 interface CycleSummaryData {
@@ -42,6 +42,19 @@ const formatDateForAPI = (date: Date): string => {
   const month = `${date.getMonth() + 1}`.padStart(2, "0");
   const day = `${date.getDate()}`.padStart(2, "0");
   return `${year}-${month}-${day}`;
+};
+
+const formatTestName = (name: string): string => {
+  if (!name) return "";
+  // Handle special cases
+  if (name === 'endometrial_thickness') return 'Lining Scan';
+  if (name === 'egg_collection') return 'Egg Collection';
+  // Replace underscores with spaces and capitalize words
+  return name
+    .replace(/_/g, ' ')
+    .split(' ')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
 };
 
 const formatDisplayDate = (value: string | Date | null | undefined) => {
@@ -179,6 +192,14 @@ export default function Tracking() {
   const [symptomNotes, setSymptomNotes] = useState("");
   const [testDate, setTestDate] = useState<Date>(new Date());
   const [testNotes, setTestNotes] = useState("");
+  const [editingTestResult, setEditingTestResult] = useState<any>(null);
+  const [editTestType, setEditTestType] = useState("");
+  const [editTestDate, setEditTestDate] = useState<Date>(new Date());
+  const [editTestNotes, setEditTestNotes] = useState("");
+  const [editTestName, setEditTestName] = useState("");
+  const [editTestValue, setEditTestValue] = useState("");
+  const [editTestUnit, setEditTestUnit] = useState("");
+  const [editTestReferenceRange, setEditTestReferenceRange] = useState("");
   const [showAddMedication, setShowAddMedication] = useState(false);
   const [medicationSearch, setMedicationSearch] = useState("");
   const [selectedMedicationType, setSelectedMedicationType] = useState("");
@@ -192,6 +213,13 @@ export default function Tracking() {
   const [showEndMedication, setShowEndMedication] = useState(false);
   const [endingMedication, setEndingMedication] = useState<Medication | null>(null);
   const [medicationEndDate, setMedicationEndDate] = useState<Date>(new Date());
+  const [showLogDose, setShowLogDose] = useState(false);
+  const [loggingMedication, setLoggingMedication] = useState<Medication | null>(null);
+  const [logDoseDate, setLogDoseDate] = useState<Date>(new Date());
+  const [logDoseNotes, setLogDoseNotes] = useState("");
+  const [todaysInsights, setTodaysInsights] = useState<any>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [selectedInsightDate, setSelectedInsightDate] = useState<Date>(new Date());
   const [selectedMedicationInfo, setSelectedMedicationInfo] = useState<MedicationInfo | null>(null);
   const [showMedicationInfo, setShowMedicationInfo] = useState(false);
   const [showCreateMedicationInfo, setShowCreateMedicationInfo] = useState(false);
@@ -227,6 +255,7 @@ export default function Tracking() {
   const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "csv" | null>(null);
   const [showCancelCycleDialog, setShowCancelCycleDialog] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [selectedCancelReason, setSelectedCancelReason] = useState<string>("");
 
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
@@ -301,10 +330,8 @@ export default function Tracking() {
   };
 
   const handleViewAllEvents = () => {
-    setActiveTab("events");
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    // Navigate to home page and scroll to calendar section
+    setLocation("/#calendar");
   };
 
   const createEventRecord = useCallback(
@@ -398,7 +425,7 @@ export default function Tracking() {
   };
   const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
   
-  const [location] = useLocation();
+  const [, setLocation] = useLocation();
 
   const { data: allCycles = [] } = useQuery<Cycle[]>({
     queryKey: ["/api/cycles"],
@@ -508,7 +535,7 @@ export default function Tracking() {
 
   const { data: events = [] } = useQuery<Event[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "events"] : [],
-    enabled: !!activeCycle,
+    enabled: !!activeCycle && activeCycle.status === "active", // Only fetch events for active cycles
   });
 
   const lastCompletedCycle = useMemo(() => {
@@ -521,6 +548,18 @@ export default function Tracking() {
         return dateB - dateA;
       });
     return completed[0] || null;
+  }, [allCycles]);
+
+  // Get all completed or cancelled cycles for summary export
+  const completedOrCancelledCycles = useMemo(() => {
+    if (!allCycles.length) return [];
+    return allCycles
+      .filter((cycle) => cycle.status === "completed" || cycle.status === "cancelled")
+      .sort((a, b) => {
+        const dateA = new Date(a.endDate || a.updatedAt || a.startDate || "").getTime();
+        const dateB = new Date(b.endDate || b.updatedAt || b.startDate || "").getTime();
+        return dateB - dateA; // Most recent first
+      });
   }, [allCycles]);
 
   // Filter medications for today
@@ -593,21 +632,25 @@ export default function Tracking() {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    (events || [])
-      .forEach((event) => {
-        const reminderDate = toReminderDate(event.date, event.time);
-        if (!reminderDate || reminderDate < startOfToday) return;
+    // Only show events from active cycles
+    if (activeCycle && activeCycle.status === "active") {
+      (events || [])
+        .forEach((event) => {
+          const reminderDate = toReminderDate(event.date, event.time);
+          if (!reminderDate || reminderDate < startOfToday) return;
 
-        reminders.push({
-          id: `event-${event.id}`,
-          title: event.title,
-          subtitle: getEventSubtitle(event),
-          date: reminderDate,
-          type: "event",
-          location: event.location,
+          reminders.push({
+            id: `event-${event.id}`,
+            title: event.title,
+            subtitle: getEventSubtitle(event),
+            date: reminderDate,
+            type: "event",
+            location: event.location,
+          });
         });
-      });
+    }
 
+    // Appointments are already filtered by backend to only show from active cycles
     (upcomingAppointments || []).forEach((appointment) => {
       const reminderDate = appointment.date ? new Date(appointment.date) : null;
       if (!reminderDate || Number.isNaN(reminderDate.getTime()) || reminderDate < startOfToday) return;
@@ -623,7 +666,7 @@ export default function Tracking() {
     });
 
     return reminders.sort((a, b) => a.date.getTime() - b.date.getTime());
-  }, [events, upcomingAppointments]);
+  }, [events, upcomingAppointments, activeCycle]);
 
   const { data: milestones = [] } = useQuery<any[]>({
     queryKey: ["/api/cycles", activeCycle?.id, "milestones"],
@@ -665,12 +708,109 @@ export default function Tracking() {
     loadCurrentPhase();
   }, [activeCycle?.id, milestones?.length]);
 
+  // Load insights for selected date
+  useEffect(() => {
+    if (!activeCycle) {
+      setTodaysInsights(null);
+      setInsightsLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+    
+    const loadInsights = async () => {
+      try {
+        setInsightsLoading(true);
+        const allMilestones = await getMilestonesForCycle(activeCycle.type);
+        if (!isMounted) return;
+        
+        // Calculate cycle day for selected date
+        const selectedDate = new Date(selectedInsightDate);
+        selectedDate.setHours(0, 0, 0, 0);
+        const cycleStartDate = new Date(activeCycle.startDate);
+        cycleStartDate.setHours(0, 0, 0, 0);
+        
+        // Check if selected date is before cycle start
+        if (selectedDate < cycleStartDate) {
+          if (isMounted) {
+            setTodaysInsights(null);
+            setInsightsLoading(false);
+          }
+          return;
+        }
+        
+        // Calculate cycle day for selected date
+        const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+        const selectedCycleDay = Math.max(diff, 1);
+        
+        // Check if selected date is beyond cycle end (if cycle has end date) or estimated length
+        const estimatedLength = getEstimatedCycleLength(activeCycle.type);
+        if (activeCycle.endDate) {
+          const cycleEndDate = new Date(activeCycle.endDate);
+          cycleEndDate.setHours(0, 0, 0, 0);
+          if (selectedDate > cycleEndDate) {
+            if (isMounted) {
+              setTodaysInsights(null);
+              setInsightsLoading(false);
+            }
+            return;
+          }
+        } else if (estimatedLength && selectedCycleDay > estimatedLength + 7) {
+          // Allow 7 days buffer beyond estimated length
+          if (isMounted) {
+            setTodaysInsights(null);
+            setInsightsLoading(false);
+          }
+          return;
+        }
+        
+        const currentMilestone = await getMilestoneForDay(
+          activeCycle.type,
+          selectedCycleDay,
+          allMilestones
+        );
+
+        if (isMounted) {
+          setTodaysInsights(currentMilestone);
+          setInsightsLoading(false);
+        }
+      } catch (error) {
+        console.error('Error loading insights:', error);
+        if (isMounted) {
+          setTodaysInsights(null);
+          setInsightsLoading(false);
+        }
+      }
+    };
+    
+    loadInsights();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, activeCycle?.endDate, selectedInsightDate]);
+
   const startCycleMutation = useMutation({
     mutationFn: async (data: any) => {
-      await apiRequest("POST", "/api/cycles", data);
+      const response = await apiRequest("POST", "/api/cycles", data);
+      const newCycle = await response.json();
+      return newCycle;
     },
-    onSuccess: () => {
+    onSuccess: async (newCycle) => {
+      // Directly update the cache with the new cycle
+      queryClient.setQueryData<Cycle | null>(["/api/cycles/active"], newCycle);
+      
+      // Add the new cycle to the cycles list
+      queryClient.setQueryData<Cycle[]>(["/api/cycles"], (oldCycles = []) => {
+        // Check if cycle already exists (shouldn't, but just in case)
+        const exists = oldCycles.some(c => c.id === newCycle.id);
+        return exists ? oldCycles : [newCycle, ...oldCycles];
+      });
+      
+      // Also invalidate to ensure all related queries update
       queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
+      
       toast({
         title: "Cycle started",
         description: "Your new treatment cycle has been created.",
@@ -712,12 +852,26 @@ export default function Tracking() {
 
   const finishCycleMutation = useMutation({
     mutationFn: async ({ cycle, updates }: { cycle: Cycle; updates: any }) => {
-      await apiRequest("PATCH", `/api/cycles/${cycle.id}`, updates);
-      return { cycle, updates };
+      const response = await apiRequest("PATCH", `/api/cycles/${cycle.id}`, updates);
+      const updatedCycle = await response.json();
+      return { cycle: updatedCycle, updates };
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: async (data, variables) => {
+      // Directly update the cache to reflect the cancelled/completed cycle
+      if (variables.updates.status === "cancelled" || variables.updates.status === "completed") {
+        // Set active cycle to null since it's no longer active
+        queryClient.setQueryData<Cycle | null>(["/api/cycles/active"], null);
+      }
+      
+      // Update the cycles list with the updated cycle
+      queryClient.setQueryData<Cycle[]>(["/api/cycles"], (oldCycles = []) => {
+        return oldCycles.map((c) => (c.id === data.cycle.id ? data.cycle : c));
+      });
+      
+      // Also invalidate to ensure all related queries update
       queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
+      
       toast({
         title: variables.updates.status === "completed" ? "Cycle completed" : "Cycle updated",
         description:
@@ -872,12 +1026,22 @@ export default function Tracking() {
       endDate: formatDateForAPI(new Date()),
     };
     
-    // Save cancel reason to notes if provided
+    // Build cancellation reason text from selected reason and custom notes
+    const reasonParts: string[] = [];
+    if (selectedCancelReason) {
+      reasonParts.push(selectedCancelReason);
+    }
     if (cancelReason.trim()) {
+      reasonParts.push(cancelReason.trim());
+    }
+    
+    // Save cancel reason to notes if provided
+    if (reasonParts.length > 0) {
+      const reasonText = reasonParts.join(selectedCancelReason && cancelReason.trim() ? " - " : "");
       const existingNotes = activeCycle.notes || "";
       updates.notes = existingNotes 
-        ? `${existingNotes}\n\nCancellation reason: ${cancelReason.trim()}`
-        : `Cancellation reason: ${cancelReason.trim()}`;
+        ? `${existingNotes}\n\nCancellation reason: ${reasonText}`
+        : `Cancellation reason: ${reasonText}`;
     }
     
     finishCycleMutation.mutate({
@@ -887,6 +1051,7 @@ export default function Tracking() {
     
     // Reset cancel reason and close dialog
     setCancelReason("");
+    setSelectedCancelReason("");
     setShowCancelCycleDialog(false);
   };
 
@@ -929,7 +1094,11 @@ export default function Tracking() {
   };
 
   const handleOpenSummary = (cycle?: Cycle | null) => {
-    if (!cycle) return;
+    if (!cycle) {
+      console.warn("handleOpenSummary called with no cycle");
+      return;
+    }
+    console.log("Opening summary for cycle:", cycle.id, cycle.type);
     setSummaryCycle(cycle);
   };
 
@@ -1180,6 +1349,8 @@ export default function Tracking() {
       "embryo-transfer": "Embryo Transfer",
       "lining-prep": "Lining Preparation", 
       "frozen-transfer": "Frozen Embryo Transfer",
+      "ultrasound": "Ultrasound",
+      "monitoring-bloods": "Monitoring Bloods",
       "iui-procedure": "IUI Procedure",
       "beta-test": "Beta Test",
       "other": "Other Milestone"
@@ -1246,6 +1417,37 @@ export default function Tracking() {
     },
   });
 
+  const updateTestResultMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: any }) => {
+      return await apiRequest("PATCH", `/api/test-results/${id}`, data);
+    },
+    onSuccess: () => {
+      if (activeCycle) {
+        queryClient.invalidateQueries({ queryKey: [`/api/cycles/${activeCycle.id}/test-results`] });
+      }
+      toast({
+        title: "Test result updated",
+        description: "Your test result has been updated successfully.",
+      });
+      // Reset edit form
+      setEditingTestResult(null);
+      setEditTestType("");
+      setEditTestDate(new Date());
+      setEditTestNotes("");
+      setEditTestName("");
+      setEditTestValue("");
+      setEditTestUnit("");
+      setEditTestReferenceRange("");
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to update test result. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleSaveTest = () => {
     if (!activeCycle) {
       toast({
@@ -1299,6 +1501,73 @@ export default function Tracking() {
       date: formatDateForAPI(testDate),
       value: testNotes || null,
       notes: testNotes || null,
+    });
+  };
+
+  const handleEditTestResult = (test: any) => {
+    setEditingTestResult(test);
+    // Map the test type back to the form type
+    let formType = '';
+    if (test.type === 'blood') {
+      formType = 'blood-work';
+    } else if (test.type === 'ultrasound') {
+      if (test.name === 'endometrial_thickness') {
+        formType = 'lining-scan';
+      } else {
+        formType = 'ultrasounds';
+      }
+    } else if (test.type === 'procedure' && test.name === 'egg_collection') {
+      formType = 'egg-collection';
+    }
+    setEditTestType(formType);
+    setEditTestDate(new Date(test.date));
+    setEditTestNotes(test.notes || "");
+    setEditTestName(test.name || "");
+    setEditTestValue(test.value || "");
+    setEditTestUnit(test.unit || "");
+    setEditTestReferenceRange(test.referenceRange || "");
+  };
+
+  const handleUpdateTestResult = () => {
+    if (!editingTestResult || !activeCycle) return;
+
+    // Map test type to the format expected by the API
+    let type: string;
+    let name: string;
+
+    switch (editTestType) {
+      case 'blood-work':
+        type = 'blood';
+        name = editTestName || 'general_blood_work';
+        break;
+      case 'ultrasounds':
+        type = 'ultrasound';
+        name = editTestName || 'ultrasound_scan';
+        break;
+      case 'lining-scan':
+        type = 'ultrasound';
+        name = 'endometrial_thickness';
+        break;
+      case 'egg-collection':
+        type = 'procedure';
+        name = 'egg_collection';
+        break;
+      default:
+        type = editingTestResult.type;
+        name = editTestName || editingTestResult.name;
+    }
+
+    updateTestResultMutation.mutate({
+      id: editingTestResult.id,
+      data: {
+        type,
+        name: name || editTestName,
+        date: formatDateForAPI(editTestDate),
+        notes: editTestNotes || null,
+        value: editTestValue || null,
+        unit: editTestUnit || null,
+        referenceRange: editTestReferenceRange || null,
+      },
     });
   };
 
@@ -1429,8 +1698,84 @@ export default function Tracking() {
     },
   });
 
+  const logDoseMutation = useMutation({
+    mutationFn: async (data: { id: string; date: string; notes?: string }) => {
+      await apiRequest("POST", `/api/medications/${data.id}/log`, {
+        date: data.date,
+        taken: true,
+        notes: data.notes || null,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "medication-logs"] });
+      toast({
+        title: "Dose logged",
+        description: "Medication dose has been logged successfully.",
+      });
+      setShowLogDose(false);
+      setLoggingMedication(null);
+      setLogDoseNotes("");
+      setLogDoseDate(new Date());
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to log dose. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleLogDose = () => {
+    if (!loggingMedication) return;
+    
+    const year = logDoseDate.getFullYear();
+    const month = String(logDoseDate.getMonth() + 1).padStart(2, '0');
+    const day = String(logDoseDate.getDate()).padStart(2, '0');
+    const formattedDate = `${year}-${month}-${day}`;
+
+    logDoseMutation.mutate({
+      id: loggingMedication.id,
+      date: formattedDate,
+      notes: logDoseNotes.trim() || undefined,
+    });
+  };
+
   const handleEndMedication = () => {
     if (!endingMedication) return;
+
+    // Get medication start date (startDate is always a string from API)
+    const startDateStr = String(endingMedication.startDate || '');
+    const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
+    
+    // Get today's date (start of day)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    // Get selected end date (start of day)
+    const endDate = new Date(medicationEndDate);
+    endDate.setHours(0, 0, 0, 0);
+    
+    // Validate: end date must be >= start date and >= today
+    if (startDate) {
+      const minDate = startDate > today ? startDate : today;
+      if (endDate < minDate) {
+        const minDateStr = minDate.toLocaleDateString('en-AU');
+        toast({
+          title: "Invalid end date",
+          description: `End date must be on or after ${minDateStr} (medication start date or today, whichever is later).`,
+          variant: "destructive",
+        });
+        return;
+      }
+    } else if (endDate < today) {
+      toast({
+        title: "Invalid end date",
+        description: `End date cannot be before today.`,
+        variant: "destructive",
+      });
+      return;
+    }
 
     // Format date in local timezone to avoid timezone offset issues
     const year = medicationEndDate.getFullYear();
@@ -1473,32 +1818,51 @@ export default function Tracking() {
     setShowEditDialog(true);
   };
 
-  const getStatusIcon = (status: string) => {
-    switch (status) {
+  const getStatusIcon = (status: string | null | undefined) => {
+    // Normalize status to handle variations
+    if (!status) return <Clock className="text-muted-foreground" size={18} />;
+    
+    // Normalize: lowercase, trim, and replace spaces/underscores with hyphens
+    const normalizedStatus = status.toLowerCase().trim().replace(/[\s_]/g, '-');
+    
+    // Handle in-progress status (with multiple possible formats)
+    if (normalizedStatus === "in-progress" || normalizedStatus.includes("progress")) {
+      return <Play className="text-white" size={18} strokeWidth={2.5} fill="currentColor" />;
+    }
+    
+    switch (normalizedStatus) {
       case "completed":
-        return <CheckCircle2 className="text-primary-foreground" size={16} />;
-      case "in-progress":
-        return <Play className="text-primary-foreground" size={16} />;
+        return <CheckCircle2 className="text-primary-foreground" size={18} />;
       case "cancelled":
-        return <X className="text-primary-foreground" size={16} />;
+        return <X className="text-primary-foreground" size={18} />;
       case "pending":
-        return <Clock className="text-muted-foreground" size={16} />;
+        return <Clock className="text-muted-foreground" size={18} />;
       default:
-        return <AlertCircle className="text-muted-foreground" size={16} />;
+        return <AlertCircle className="text-muted-foreground" size={18} />;
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
+  const getStatusColor = (status: string | null | undefined) => {
+    // Normalize status to handle variations
+    if (!status) return "bg-muted";
+    
+    // Normalize: lowercase, trim, and replace spaces/underscores with hyphens
+    const normalizedStatus = status.toLowerCase().trim().replace(/[\s_]/g, '-');
+    
+    switch (normalizedStatus) {
       case "completed":
         return "bg-primary";
       case "in-progress":
-        return "bg-primary/80";
+        return "bg-primary";
       case "cancelled":
         return "bg-slate-500";
       case "pending":
         return "bg-muted";
       default:
+        // Fallback: if status contains "progress", use in-progress color
+        if (normalizedStatus.includes("progress")) {
+          return "bg-primary";
+        }
         return "bg-muted";
     }
   };
@@ -1600,42 +1964,43 @@ export default function Tracking() {
       {/* Tabs */}
       <div className="px-6 mb-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid grid-cols-4 bg-muted rounded-2xl p-1 w-full h-auto">
+          <TabsList className="flex items-center bg-muted rounded-2xl p-1.5 w-full gap-1 h-12">
             <TabsTrigger 
               value="cycle"
-              className="py-3 px-4 rounded-xl text-sm font-medium data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-cycle"
             >
               Cycle
             </TabsTrigger>
             <TabsTrigger 
               value="meds"
-              className="py-3 px-4 rounded-xl text-sm font-medium data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-meds"
             >
               Meds
             </TabsTrigger>
             <TabsTrigger 
               value="symptoms"
-              className="py-3 px-4 rounded-xl text-sm font-medium data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-symptoms"
             >
               Symptoms
             </TabsTrigger>
             <TabsTrigger 
               value="events"
-              className="py-3 px-4 rounded-xl text-sm font-medium data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-events"
             >
-              Results
+              Appointments
             </TabsTrigger>
           </TabsList>
           
           {/* Cycle Tab */}
           <TabsContent value="cycle" className="mt-6 space-y-3">
             {!activeCycle ? (
-              /* Start New Cycle */
-              <Card className="rounded-2xl p-6 shadow-sm">
+              <>
+                {/* Start New Cycle */}
+                <Card className="rounded-2xl p-6 shadow-sm">
                 <div className="flex items-center space-x-3 mb-4">
                   <CalendarIcon className="text-foreground" size={20} />
                   <div>
@@ -1660,7 +2025,18 @@ export default function Tracking() {
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => handleOpenSummary(lastCompletedCycle)}>
+                        <Button 
+                          size="sm" 
+                          variant="secondary" 
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (lastCompletedCycle) {
+                              handleOpenSummary(lastCompletedCycle);
+                            }
+                          }}
+                          data-testid="button-view-last-cycle-summary"
+                        >
                           <FileText size={14} className="mr-1" />
                           View summary
                         </Button>
@@ -1773,6 +2149,93 @@ export default function Tracking() {
                   </Button>
                 </div>
               </Card>
+
+              {/* Closed/Complete Cycles Summary Export */}
+              {completedOrCancelledCycles.length > 0 && (
+                <Card className="rounded-2xl p-6 shadow-sm">
+                  <div className="flex items-center space-x-3 mb-4">
+                    <FileText className="text-foreground" size={20} />
+                    <div>
+                      <h3 className="font-semibold text-foreground" data-testid="closed-cycles-summary-title">
+                        Closed/Complete Cycles Summary
+                      </h3>
+                      <p className="text-sm text-muted-foreground" data-testid="closed-cycles-summary-subtitle">
+                        Export summary data for completed or cancelled cycles
+                      </p>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-3">
+                    {completedOrCancelledCycles.map((cycle) => (
+                      <div 
+                        key={cycle.id}
+                        className="p-4 border border-border rounded-xl bg-muted/30 hover:bg-muted/50 transition-colors"
+                      >
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-1">
+                              <p className="text-sm font-medium text-foreground">
+                                {cycle.type === 'ivf-fresh' ? 'IVF Fresh Cycle' : 
+                                 cycle.type === 'ivf-frozen' ? 'Frozen Embryo Transfer' :
+                                 cycle.type === 'iui' ? 'IUI Cycle' :
+                                 cycle.type === 'monitoring' ? 'Monitoring Cycle' : 
+                                 cycle.type === 'natural' ? 'Natural Cycle' : cycle.type}
+                              </p>
+                              <Badge 
+                                variant={cycle.status === 'completed' ? 'default' : 'destructive'}
+                                className="text-xs"
+                              >
+                                {cycle.status === 'completed' ? 'Completed' : 'Cancelled'}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Started {formatDisplayDate(cycle.startDate)} • 
+                              {cycle.endDate ? ` Ended ${formatDisplayDate(cycle.endDate)}` : 
+                               cycle.updatedAt ? ` Updated ${formatDisplayDate(cycle.updatedAt)}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button 
+                              size="sm" 
+                              variant="secondary" 
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleOpenSummary(cycle);
+                              }}
+                              data-testid={`button-view-summary-${cycle.id}`}
+                            >
+                              <FileText size={14} className="mr-1" />
+                              View
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDownloadSummary("pdf", cycle)}
+                              disabled={downloadingFormat === "pdf"}
+                              data-testid={`button-download-pdf-${cycle.id}`}
+                            >
+                              <Download size={14} className="mr-1" />
+                              {downloadingFormat === "pdf" ? "Preparing..." : "PDF"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDownloadSummary("csv", cycle)}
+                              disabled={downloadingFormat === "csv"}
+                              data-testid={`button-download-csv-${cycle.id}`}
+                            >
+                              <Download size={14} className="mr-1" />
+                              {downloadingFormat === "csv" ? "Preparing..." : "CSV"}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
+              </>
             ) : (
               /* Detailed Cycle Status View */
               <>
@@ -1809,7 +2272,42 @@ export default function Tracking() {
                       </span>
                     </div>
                     <Progress 
-                      value={Math.min(100, (Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) / 28) * 100)} 
+                      value={(() => {
+                        // Check if cycle is completed or cancelled
+                        const isCycleEnded = activeCycle.status === 'completed' || activeCycle.status === 'cancelled';
+                        
+                        // Calculate day-based progress
+                        const daysSinceStart = Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24));
+                        const estimatedLength = activeCycle.type === 'ivf-fresh' ? 28 :
+                                               activeCycle.type === 'ivf-frozen' ? 21 :
+                                               activeCycle.type === 'iui' ? 14 : 28;
+                        const dayBasedProgress = Math.min((daysSinceStart / estimatedLength) * 100, 100);
+                        
+                        // Check milestones if available
+                        if (milestones && milestones.length > 0) {
+                          const totalMilestones = milestones.length;
+                          const completedMilestones = milestones.filter((m: any) => 
+                            m.status === 'completed' || m.completed === true
+                          ).length;
+                          const milestoneProgress = (completedMilestones / totalMilestones) * 100;
+                          
+                          // Only show 100% if all milestones are complete AND cycle is still active
+                          if (milestoneProgress >= 100) {
+                            const allMilestonesComplete = completedMilestones === totalMilestones;
+                            if (allMilestonesComplete && !isCycleEnded) {
+                              return 100;
+                            } else {
+                              return Math.min(milestoneProgress, 99);
+                            }
+                          }
+                          
+                          // Use milestone progress if available, otherwise day-based
+                          return Math.min(milestoneProgress, isCycleEnded ? 99 : 100);
+                        }
+                        
+                        // Fallback to day-based progress, but cap at 99% if cycle is ended
+                        return isCycleEnded ? Math.min(dayBasedProgress, 99) : dayBasedProgress;
+                      })()}
                       className="h-2"
                       data-testid="cycle-progress-bar"
                     />
@@ -1841,6 +2339,167 @@ export default function Tracking() {
                       )}
                     </div>
                   )}
+
+                  {/* Insights Section */}
+                  <Card className="rounded-2xl p-6 shadow-sm mt-4">
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center space-x-3">
+                        <Lightbulb className="text-primary" size={24} />
+                        <h3 className="font-semibold text-foreground" data-testid="insights-title">
+                          Insights
+                        </h3>
+                      </div>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button variant="outline" size="sm" className="text-xs">
+                            <CalendarIcon size={14} className="mr-1" />
+                            {selectedInsightDate.toLocaleDateString('en-AU')}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="end">
+                          <Calendar
+                            mode="single"
+                            selected={selectedInsightDate}
+                            onSelect={(date) => date && setSelectedInsightDate(date)}
+                            initialFocus
+                            weekStartsOn={1}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                    
+                    {(() => {
+                      const selectedDate = new Date(selectedInsightDate);
+                      selectedDate.setHours(0, 0, 0, 0);
+                      const cycleStartDate = new Date(activeCycle.startDate);
+                      cycleStartDate.setHours(0, 0, 0, 0);
+                      const estimatedLength = getEstimatedCycleLength(activeCycle.type);
+                      
+                      // Check if date is before cycle start
+                      const isBeforeCycle = selectedDate < cycleStartDate;
+                      
+                      // Check if date is after cycle end
+                      let isAfterCycle = false;
+                      if (activeCycle.endDate) {
+                        const cycleEndDate = new Date(activeCycle.endDate);
+                        cycleEndDate.setHours(0, 0, 0, 0);
+                        isAfterCycle = selectedDate > cycleEndDate;
+                      } else if (estimatedLength) {
+                        const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                        isAfterCycle = diff > estimatedLength + 7; // 7 days buffer
+                      }
+                      
+                      if (isBeforeCycle) {
+                        return (
+                          <div className="text-center py-6">
+                            <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                            <p className="text-sm text-muted-foreground" data-testid="insights-before-cycle-message">
+                              Insights are only available from the cycle start date ({new Date(activeCycle.startDate).toLocaleDateString('en-AU')}). Please select a date within your cycle range.
+                            </p>
+                          </div>
+                        );
+                      }
+                      
+                      if (isAfterCycle) {
+                        const endDateText = activeCycle.endDate 
+                          ? new Date(activeCycle.endDate).toLocaleDateString('en-AU')
+                          : `approximately ${estimatedLength} days from cycle start`;
+                        return (
+                          <div className="text-center py-6">
+                            <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                            <p className="text-sm text-muted-foreground" data-testid="insights-after-cycle-message">
+                              Insights are only available up to the cycle end date ({endDateText}). Please select a date within your cycle range.
+                            </p>
+                          </div>
+                        );
+                      }
+                      
+                      if (insightsLoading) {
+                        return (
+                          <p className="text-sm text-muted-foreground" data-testid="insights-loading">
+                            Loading insights for your current cycle stage...
+                          </p>
+                        );
+                      }
+                      
+                      if (todaysInsights) {
+                        return (
+                          <>
+                            <div className="flex flex-wrap gap-2 mb-4">
+                              <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
+                                {todaysInsights.name}
+                              </span>
+                              {todaysInsights.dayLabel && (
+                                <Badge variant="outline" className="text-xs px-2 py-0.5">
+                                  {todaysInsights.dayLabel}
+                                </Badge>
+                              )}
+                            </div>
+                            {/* Medical Details */}
+                            <div className="mb-4">
+                              <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
+                                <Stethoscope size={14} className="text-primary" />
+                                <span>Medical Information</span>
+                              </h4>
+                              <p className="text-sm text-muted-foreground" data-testid="insights-medical">
+                                {todaysInsights.medicalDetails}
+                              </p>
+                            </div>
+
+                            {/* Monitoring Procedures */}
+                            {todaysInsights.monitoringProcedures && (
+                              <div className="mb-4">
+                                <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
+                                  <ClipboardList size={14} className="text-sky-500" />
+                                  <span>Monitoring & Procedures</span>
+                                </h4>
+                                <p className="text-sm text-muted-foreground" data-testid="insights-monitoring">
+                                  {todaysInsights.monitoringProcedures}
+                                </p>
+                              </div>
+                            )}
+                            
+                            {/* Patient Insights */}
+                            <div className="mb-4">
+                              <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
+                                <Activity size={14} className="text-blue-500" />
+                                <span>What to Expect</span>
+                              </h4>
+                              <p className="text-sm text-muted-foreground" data-testid="insights-patient">
+                                {todaysInsights.patientInsights}
+                              </p>
+                            </div>
+                            
+                            {/* Tips */}
+                            {todaysInsights.tips && todaysInsights.tips.length > 0 && (
+                              <div>
+                                <h4 className="font-medium text-foreground mb-3 flex items-center space-x-2">
+                                  <Lightbulb size={14} className="text-yellow-500" />
+                                  <span>Today's Tips</span>
+                                </h4>
+                                <ul className="space-y-2">
+                                  {todaysInsights.tips.map((tip: string, index: number) => (
+                                    <li key={index} className="flex items-start space-x-2">
+                                      <div className="w-1.5 h-1.5 bg-primary rounded-full mt-2 flex-shrink-0"></div>
+                                      <span className="text-sm text-muted-foreground" data-testid={`suggestion-${index}`}>
+                                        {tip}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </>
+                        );
+                      }
+                      
+                      return (
+                        <p className="text-sm text-muted-foreground" data-testid="insights-no-data">
+                          No insights available for the selected date.
+                        </p>
+                      );
+                    })()}
+                  </Card>
 
                   {/* Clinic & Doctor Info */}
                   <div className="grid grid-cols-2 gap-4 mb-4">
@@ -2202,272 +2861,7 @@ export default function Tracking() {
                   </DialogContent>
                 </Dialog>
 
-                <Dialog open={!!summaryCycle} onOpenChange={(open) => {
-                  if (!open) {
-                    handleCloseSummary();
-                  }
-                }}>
-                  <DialogContent className="max-w-4xl">
-                    <DialogHeader>
-                      <DialogTitle className="text-lg font-semibold text-foreground">
-                        {summaryCycle ? `${summaryCycle.type.toUpperCase()} cycle summary` : "Cycle summary"}
-                      </DialogTitle>
-                      <DialogDescription>
-                        Download, share, or review everything logged during this treatment cycle.
-                      </DialogDescription>
-                    </DialogHeader>
-
-                    <div className="flex flex-wrap gap-2 mb-4">
-                      <Button
-                        size="sm"
-                        className="bg-blue-600 text-white hover:bg-blue-700"
-                        onClick={() => handleDownloadSummary("pdf")}
-                        disabled={downloadingFormat === "pdf" || !summaryCycle}
-                      >
-                        <Download size={14} className="mr-1" />
-                        {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleDownloadSummary("csv")}
-                        disabled={downloadingFormat === "csv" || !summaryCycle}
-                      >
-                        {downloadingFormat === "csv" ? "Preparing..." : "Export CSV"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleCopySummaryLink()}
-                        disabled={!summaryCycle}
-                      >
-                        <Copy size={14} className="mr-1" />
-                        Copy share link
-                      </Button>
-                    </div>
-
-                    <ScrollArea className="max-h-[60vh] pr-4">
-                      {summaryLoading && (
-                        <div className="py-10 text-center text-sm text-muted-foreground">
-                          Gathering your cycle data...
-                        </div>
-                      )}
-                      {!summaryLoading && summaryError && (
-                        <EmptySummaryState message="Unable to load summary. Please try again." />
-                      )}
-                      {!summaryLoading && !summaryError && cycleSummaryData && (
-                        <div className="space-y-6">
-                          <SummarySection title="Cycle Overview">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              {[
-                                { label: "Cycle type", value: cycleSummaryData.cycle.type?.toUpperCase() || "-" },
-                                { label: "Status", value: toSentenceCase(cycleSummaryData.cycle.status) },
-                                { label: "Result", value: cycleSummaryData.cycle.result ? toSentenceCase(cycleSummaryData.cycle.result) : "-" },
-                                { label: "Start date", value: formatDisplayDate(cycleSummaryData.cycle.startDate) },
-                                { label: "End date", value: cycleSummaryData.cycle.endDate ? formatDisplayDate(cycleSummaryData.cycle.endDate) : "Ongoing" },
-                                { label: "Clinic", value: cycleSummaryData.cycle.clinic || "-" },
-                                { label: "Doctor", value: cycleSummaryData.cycle.doctor || "-" },
-                              ].map((item) => (
-                                <div key={item.label} className="p-3 bg-muted/30 rounded-lg">
-                                  <p className="text-xs uppercase text-muted-foreground tracking-wide">{item.label}</p>
-                                  <p className="text-sm font-medium text-foreground">{item.value}</p>
-                                </div>
-                              ))}
-                            </div>
-                            {cycleSummaryData.cycle.notes && (
-                              <p className="text-sm text-muted-foreground mt-3">
-                                <strong>Notes:</strong> {cycleSummaryData.cycle.notes}
-                              </p>
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Treatment Milestones">
-                            {cycleSummaryData.milestones.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Milestone</TableHead>
-                                    <TableHead>Expected</TableHead>
-                                    <TableHead>Start</TableHead>
-                                    <TableHead>End</TableHead>
-                                    <TableHead>Status</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.milestones.map((milestone) => (
-                                    <TableRow key={milestone.id}>
-                                      <TableCell className="font-medium">{milestone.title}</TableCell>
-                                      <TableCell>{formatDisplayDate(milestone.date)}</TableCell>
-                                      <TableCell>{milestone.startDate ? formatDisplayDate(milestone.startDate) : "-"}</TableCell>
-                                      <TableCell>{milestone.endDate ? formatDisplayDate(milestone.endDate) : "-"}</TableCell>
-                                      <TableCell>{toSentenceCase(milestone.status)}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No milestones recorded" />
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Medications">
-                            {cycleSummaryData.medications.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Medication</TableHead>
-                                    <TableHead>Dosage</TableHead>
-                                    <TableHead>Frequency</TableHead>
-                                    <TableHead>Schedule</TableHead>
-                                    <TableHead>Start</TableHead>
-                                    <TableHead>End</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.medications.map((medication) => (
-                                    <TableRow key={medication.id}>
-                                      <TableCell className="font-medium">{medication.name}</TableCell>
-                                      <TableCell>{medication.dosage}</TableCell>
-                                      <TableCell>{medication.frequency}</TableCell>
-                                      <TableCell>{medication.time || "-"}</TableCell>
-                                      <TableCell>{formatDisplayDate(medication.startDate)}</TableCell>
-                                      <TableCell>{medication.endDate ? formatDisplayDate(medication.endDate) : "Ongoing"}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No medications recorded" />
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Test Results">
-                            {cycleSummaryData.testResults.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Date</TableHead>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Value</TableHead>
-                                    <TableHead>Reference</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.testResults.map((test) => (
-                                    <TableRow key={test.id}>
-                                      <TableCell>{formatDisplayDate(test.date)}</TableCell>
-                                      <TableCell>{test.type}</TableCell>
-                                      <TableCell className="font-medium">{test.name}</TableCell>
-                                      <TableCell>{test.value ? `${test.value}${test.unit ? ` ${test.unit}` : ""}` : "-"}</TableCell>
-                                      <TableCell>{test.referenceRange || "-"}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No test results recorded" />
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Symptoms Log">
-                            {cycleSummaryData.symptoms.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Date</TableHead>
-                                    <TableHead>Mood</TableHead>
-                                    <TableHead>Bloating</TableHead>
-                                    <TableHead>Fatigue</TableHead>
-                                    <TableHead>Nausea</TableHead>
-                                    <TableHead>Headache</TableHead>
-                                    <TableHead>Mood Swings</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.symptoms.map((symptom) => (
-                                    <TableRow key={symptom.id}>
-                                      <TableCell>{formatDisplayDate(symptom.date)}</TableCell>
-                                      <TableCell>{symptom.mood || "-"}</TableCell>
-                                      <TableCell>{symptom.bloating ? `${symptom.bloating}/5` : "-"}</TableCell>
-                                      <TableCell>{symptom.fatigue ? `${symptom.fatigue}/5` : "-"}</TableCell>
-                                      <TableCell>{symptom.nausea ? `${symptom.nausea}/5` : "-"}</TableCell>
-                                      <TableCell>{symptom.headache ? `${symptom.headache}/5` : "-"}</TableCell>
-                                      <TableCell>{symptom.moodSwings ? `${symptom.moodSwings}/5` : "-"}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No symptoms recorded" />
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Appointments">
-                            {cycleSummaryData.appointments.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Date & Time</TableHead>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>Title</TableHead>
-                                    <TableHead>Location</TableHead>
-                                    <TableHead>Doctor</TableHead>
-                                    <TableHead>Status</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.appointments.map((appointment) => (
-                                    <TableRow key={appointment.id}>
-                                      <TableCell>{formatDisplayDateTime(appointment.date)}</TableCell>
-                                      <TableCell>{appointment.type}</TableCell>
-                                      <TableCell className="font-medium">{appointment.title}</TableCell>
-                                      <TableCell>{appointment.location || "-"}</TableCell>
-                                      <TableCell>{appointment.doctorName || "-"}</TableCell>
-                                      <TableCell>{appointment.completed ? "Completed" : "Scheduled"}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No appointments recorded" />
-                            )}
-                          </SummarySection>
-
-                          <SummarySection title="Events & Notes">
-                            {cycleSummaryData.events.length ? (
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Date</TableHead>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>Title</TableHead>
-                                    <TableHead>Phase</TableHead>
-                                    <TableHead>Outcome</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {cycleSummaryData.events.map((event) => (
-                                    <TableRow key={event.id}>
-                                      <TableCell>{formatDisplayDate(event.date)}</TableCell>
-                                      <TableCell>{event.eventType}</TableCell>
-                                      <TableCell className="font-medium">{event.title}</TableCell>
-                                      <TableCell>{event.phase || "-"}</TableCell>
-                                      <TableCell>{event.outcome ? toSentenceCase(event.outcome) : "-"}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            ) : (
-                              <EmptySummaryState message="No events recorded" />
-                            )}
-                          </SummarySection>
-                        </div>
-                      )}
-                    </ScrollArea>
-                  </DialogContent>
-                </Dialog>
-
+                
                 {/* Add Milestone Form */}
                 {showMilestoneForm && (
                   <Card className="rounded-2xl p-6 shadow-sm border-primary/20">
@@ -2488,7 +2882,7 @@ export default function Tracking() {
                     <div className="space-y-4">
                       <div>
                         <Label htmlFor="milestone-type" className="text-sm font-medium text-foreground">
-                          Milestone Type
+                          Milestone Type <span className="text-red-500">*</span>
                         </Label>
                         <Select value={milestoneType} onValueChange={setMilestoneType}>
                           <SelectTrigger className="mt-1" data-testid="select-milestone-type">
@@ -2503,24 +2897,31 @@ export default function Tracking() {
                                 <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
                               </>
                             )}
-                            {activeCycle?.type === 'ivf-frozen' && (
+                            {(activeCycle?.type === 'ivf-frozen' || activeCycle?.type === 'fet') && (
                               <>
-                                <SelectItem value="lining-prep">Lining Preparation</SelectItem>
-                                <SelectItem value="frozen-transfer">Frozen Embryo Transfer</SelectItem>
+                                <SelectItem value="ultrasound">Ultrasound</SelectItem>
+                                <SelectItem value="monitoring-bloods">Monitoring Bloods</SelectItem>
+                                <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
+                                <SelectItem value="beta-test">BETA</SelectItem>
+                                <SelectItem value="other">Other</SelectItem>
                               </>
                             )}
                             {activeCycle?.type === 'iui' && (
                               <SelectItem value="iui-procedure">IUI Procedure</SelectItem>
                             )}
-                            <SelectItem value="beta-test">Beta Test</SelectItem>
-                            <SelectItem value="other">Other</SelectItem>
+                            {activeCycle?.type !== 'ivf-frozen' && (
+                              <>
+                                <SelectItem value="beta-test">Beta Test</SelectItem>
+                                <SelectItem value="other">Other</SelectItem>
+                              </>
+                            )}
                           </SelectContent>
                         </Select>
                       </div>
                       
                       <div>
                         <Label htmlFor="milestone-date" className="text-sm font-medium text-foreground">
-                          Date
+                          Date <span className="text-red-500">*</span>
                         </Label>
                         <Input
                           id="milestone-date"
@@ -2592,39 +2993,17 @@ export default function Tracking() {
                           Complete Cycle
                         </h4>
                         <p className="text-sm text-muted-foreground mb-4">
-                          Mark this cycle as completed with a result
+                          Mark this cycle as completed
                         </p>
-                        <div className="flex flex-wrap gap-2">
-                          <Button 
-                            size="sm" 
-                            className="bg-green-600 hover:bg-green-700 text-white flex-1 min-w-[120px]"
-                            onClick={() => handleFinishCycle('positive')}
-                            disabled={finishCycleMutation.isPending}
-                            data-testid="button-positive-result"
-                          >
-                            Positive Result
-                          </Button>
-                          <Button 
-                            size="sm" 
-                            variant="outline"
-                            className="flex-1 min-w-[120px]"
-                            onClick={() => handleFinishCycle('negative')}
-                            disabled={finishCycleMutation.isPending}
-                            data-testid="button-negative-result"
-                          >
-                            Negative Result
-                          </Button>
-                          <Button 
-                            size="sm" 
-                            variant="outline"
-                            className="flex-1 min-w-[120px]"
-                            onClick={() => handleFinishCycle('ongoing')}
-                            disabled={finishCycleMutation.isPending}
-                            data-testid="button-ongoing-result"
-                          >
-                            Ongoing
-                          </Button>
-                        </div>
+                        <Button 
+                          size="sm" 
+                          className="bg-green-600 hover:bg-green-700 text-white w-full"
+                          onClick={() => handleFinishCycle('completed')}
+                          disabled={finishCycleMutation.isPending}
+                          data-testid="button-complete-cycle"
+                        >
+                          {finishCycleMutation.isPending ? "Completing..." : "Complete Cycle"}
+                        </Button>
                       </div>
                       
                       <div className="p-4 bg-red-50 dark:bg-red-950/20 rounded-xl">
@@ -2637,7 +3016,7 @@ export default function Tracking() {
                         <Button 
                           size="sm" 
                           variant="outline" 
-                          className="border-red-200 text-red-600 hover:bg-red-50"
+                          className="border-red-200 text-red-600 hover:bg-red-50 w-full"
                           onClick={handleCancelCycle}
                           disabled={finishCycleMutation.isPending}
                           data-testid="button-cancel-cycle"
@@ -2729,16 +3108,11 @@ export default function Tracking() {
                         </p>
                       </div>
 
-                      <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                        <div className="flex items-center gap-2 text-sm">
-                          <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground">
-                            <CheckCircle2 size={16} />
-                          </div>
-                          <span className="font-medium text-primary">Completed</span>
-                      </div>
-                      <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
-                        Completed
-                      </Badge>
+                      <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                        <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground">
+                          <CheckCircle2 size={18} />
+                        </div>
+                        <span className="font-medium text-primary">Completed</span>
                       </div>
                     </div>
 
@@ -2747,7 +3121,11 @@ export default function Tracking() {
                       // Determine status from milestone data
                       const getDisplayStatus = (milestone: any) => {
                         // Use the new status field if available, fallback to completed boolean
-                        if (milestone.status) return milestone.status;
+                        if (milestone.status && milestone.status.trim()) {
+                          // Normalize the status to ensure consistency
+                          const normalized = milestone.status.toLowerCase().trim().replace(/[\s_]/g, '-');
+                          return normalized;
+                        }
                         if (milestone.completed === false) return "in-progress";
                         if (milestone.completed === true) return "completed"; 
                         return "pending"; // default to pending instead of in-progress
@@ -2784,14 +3162,13 @@ export default function Tracking() {
                               {displayStatus !== "pending" ? (
                                 <>
                                   {new Date(milestone.date).toLocaleDateString("en-AU")}
-                                  {milestone.notes && " • " + milestone.notes}
                                 </>
                               ) : (
                                 getPredictiveText(
                                   milestone.title,
                                   activeCycle.type,
                                   activeCycle.startDate
-                                ) + (milestone.notes ? " • " + milestone.notes : "")
+                                )
                               )}
                             </p>
                           </div>
@@ -2811,23 +3188,18 @@ export default function Tracking() {
                               </Button>
                             </div>
 
-                          <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                            <div className="flex items-center gap-2.5 text-sm">
-                              <div
-                                className={`w-8 h-8 ${getStatusColor(
-                                  displayStatus
-                                )} rounded-full flex items-center justify-center`}
-                              >
-                                {getStatusIcon(displayStatus)}
-                              </div>
-                              <span className="font-medium text-foreground">
-                                {statusLabels[displayStatus as keyof typeof statusLabels] ||
-                                  "Pending"}
-                              </span>
-                          </div>
-                          <Badge variant="outline" className={getBadgeStyles(displayStatus)}>
-                            {statusLabels[displayStatus as keyof typeof statusLabels] || "Pending"}
-                          </Badge>
+                          <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                            <div
+                              className={`w-8 h-8 ${getStatusColor(
+                                displayStatus
+                              )} rounded-full flex items-center justify-center`}
+                            >
+                              {getStatusIcon(displayStatus)}
+                            </div>
+                            <span className="font-medium text-foreground">
+                              {statusLabels[displayStatus as keyof typeof statusLabels] ||
+                                "Pending"}
+                            </span>
                           </div>
                         </div>
                       );
@@ -2849,16 +3221,11 @@ export default function Tracking() {
                                 {getPredictiveText('stimulation-start', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
@@ -2876,16 +3243,11 @@ export default function Tracking() {
                                 {getPredictiveText('egg-collection', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
@@ -2903,25 +3265,20 @@ export default function Tracking() {
                                 {getPredictiveText('embryo-transfer', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
                       </>
                     )}
 
-                    {activeCycle.type === 'ivf-frozen' && (
+                    {(activeCycle.type === 'ivf-frozen' || activeCycle.type === 'fet') && (
                       <>
-                        {!milestones.some(m => m.type === 'lining-prep') && (
+                        {!milestones.some(m => m.type === 'lining-prep' || (m.title && m.title.toLowerCase().includes('lining preparation'))) && (
                           <div
                             className="p-5 border border-border rounded-xl cursor-pointer hover:bg-muted/30 hover:shadow-md transition-all shadow-sm bg-card"
                             onClick={() => handleEditPendingMilestone('lining-prep', 'Lining Preparation')}
@@ -2934,21 +3291,16 @@ export default function Tracking() {
                                 {getPredictiveText('lining-prep', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
 
-                        {!milestones.some(m => m.type === 'frozen-transfer') && (
+                        {!milestones.some(m => m.type === 'frozen-transfer' || (m.title && (m.title.toLowerCase().includes('frozen embryo transfer') || m.title.toLowerCase().includes('frozen transfer')))) && (
                           <div
                             className="p-5 border border-border rounded-xl cursor-pointer hover:bg-muted/30 hover:shadow-md transition-all shadow-sm bg-card"
                             onClick={() => handleEditPendingMilestone('frozen-transfer', 'Frozen Embryo Transfer')}
@@ -2961,16 +3313,11 @@ export default function Tracking() {
                                 {getPredictiveText('frozen-transfer', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
@@ -2992,16 +3339,11 @@ export default function Tracking() {
                                 {getPredictiveText('iui-procedure', activeCycle.type, activeCycle.startDate)}
                               </p>
                             </div>
-                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                              <div className="flex items-center gap-2.5 text-sm">
-                                <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                                  {getStatusIcon("pending")}
-                                </div>
-                                <span className="font-medium text-foreground">Pending</span>
-                            </div>
-                            <Badge variant="outline" className={getBadgeStyles("pending")}>
-                              Pending
-                            </Badge>
+                            <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                              <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                                {getStatusIcon("pending")}
+                              </div>
+                              <span className="font-medium text-foreground">Pending</span>
                             </div>
                           </div>
                         )}
@@ -3022,16 +3364,11 @@ export default function Tracking() {
                             {getPredictiveText('beta-test', activeCycle.type, activeCycle.startDate)}
                           </p>
                         </div>
-                        <div className="pt-4 border-t border-dashed border-border/60 flex items-center justify-between flex-wrap gap-3">
-                          <div className="flex items-center gap-2.5 text-sm">
-                            <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
-                              {getStatusIcon("pending")}
-                            </div>
-                            <span className="font-medium text-foreground">Pending</span>
-                        </div>
-                        <Badge variant="outline" className={getBadgeStyles("pending")}>
-                          Pending
-                        </Badge>
+                        <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
+                          <div className={`w-8 h-8 ${getStatusColor("pending")} rounded-full flex items-center justify-center`}>
+                            {getStatusIcon("pending")}
+                          </div>
+                          <span className="font-medium text-foreground">Pending</span>
                         </div>
                       </div>
                     )}
@@ -3090,11 +3427,11 @@ export default function Tracking() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    <div className="flex flex-col gap-2 pt-1">
                       <Button
                         variant="outline"
                         size="sm"
-                        className="w-full text-xs"
+                        className="w-full justify-center rounded-full px-4 py-2.5 text-sm font-medium"
                         onClick={() =>
                           handleQuickEventSchedule({
                             title: "Clinic appointment",
@@ -3108,7 +3445,7 @@ export default function Tracking() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="w-full text-xs"
+                        className="w-full justify-center rounded-full px-4 py-2.5 text-sm font-medium"
                         onClick={() =>
                           handleQuickEventSchedule({
                             title: activeCycle?.type === "ivf-frozen" ? "Lining Check" : "Monitoring Scan",
@@ -3125,7 +3462,7 @@ export default function Tracking() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="w-full text-xs"
+                        className="w-full justify-center rounded-full px-4 py-2.5 text-sm font-medium"
                         onClick={handleViewAllEvents}
                       >
                         Open calendar
@@ -3236,7 +3573,17 @@ export default function Tracking() {
                             </div>
                           </div>
                         </div>
-                        <Button variant="outline" size="sm" data-testid={`button-log-${medication.id}`}>
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          data-testid={`button-log-${medication.id}`}
+                          onClick={() => {
+                            setLoggingMedication(medication);
+                            setLogDoseDate(new Date());
+                            setLogDoseNotes("");
+                            setShowLogDose(true);
+                          }}
+                        >
                           Log Dose
                         </Button>
                       </div>
@@ -3298,6 +3645,7 @@ export default function Tracking() {
                                   info = await getMedicationInfoById(medication.medicationInfoId);
                                 }
                                 if (info) {
+                                  console.log('[Medication Info] Loaded:', info.name, 'videoLink:', info.videoLink);
                                   setSelectedMedicationInfo(info);
                                   setShowMedicationInfo(true);
                                 } else {
@@ -3493,12 +3841,78 @@ export default function Tracking() {
                           );
                         })()}
                       </div>
+                      
+                      {/* Logged Doses History */}
+                      {(() => {
+                        const medLogs = medicationLogs
+                          .filter(log => log.medicationId === medication.id && log.taken)
+                          .sort((a, b) => {
+                            const dateA = a.date instanceof Date ? a.date : new Date(a.date);
+                            const dateB = b.date instanceof Date ? b.date : new Date(b.date);
+                            return dateB.getTime() - dateA.getTime(); // Most recent first
+                          });
+                        
+                        if (medLogs.length === 0) {
+                          return null;
+                        }
+                        
+                        return (
+                          <div className="mt-4 pt-4 border-t border-border">
+                            <h5 className="text-sm font-medium text-foreground mb-3">
+                              Logged Doses ({medLogs.length})
+                            </h5>
+                            <div className="space-y-2 max-h-48 overflow-y-auto">
+                              {medLogs.map((log) => {
+                                const logDate = log.date instanceof Date 
+                                  ? log.date 
+                                  : new Date(log.date);
+                                const takenAt = log.takenAt 
+                                  ? (log.takenAt instanceof Date ? log.takenAt : new Date(log.takenAt))
+                                  : null;
+                                
+                                return (
+                                  <div 
+                                    key={log.id} 
+                                    className="flex items-start justify-between p-2 bg-muted/50 rounded-lg text-sm"
+                                  >
+                                    <div className="flex-1">
+                                      <div className="flex items-center gap-2">
+                                        <CheckCircle2 size={14} className="text-primary flex-shrink-0" />
+                                        <span className="font-medium text-foreground">
+                                          {logDate.toLocaleDateString('en-AU', {
+                                            day: 'numeric',
+                                            month: 'short',
+                                            year: 'numeric'
+                                          })}
+                                        </span>
+                                        {takenAt && (
+                                          <span className="text-xs text-muted-foreground">
+                                            at {takenAt.toLocaleTimeString('en-AU', {
+                                              hour: '2-digit',
+                                              minute: '2-digit'
+                                            })}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {log.notes && (
+                                        <p className="text-xs text-muted-foreground mt-1 ml-6">
+                                          {log.notes}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>
               )}
             </Card>
-
+            
             {/* Add Medication Dialog */}
             <Dialog open={showAddMedication} onOpenChange={setShowAddMedication}>
               <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -3834,6 +4248,7 @@ export default function Tracking() {
                       )}
 
                       {/* Video Instructions */}
+                      {/* TODO: Uncomment when video links are available
                       {selectedMedicationInfo.videoLink && selectedMedicationInfo.videoLink.trim() !== "" && (
                         <div>
                           <h4 className="font-medium text-foreground mb-2 flex items-center gap-2">
@@ -3853,6 +4268,7 @@ export default function Tracking() {
                           </Button>
                         </div>
                       )}
+                      */}
 
                       {/* Reference */}
                       {selectedMedicationInfo.reference && (
@@ -4224,6 +4640,105 @@ export default function Tracking() {
               </DialogContent>
             </Dialog>
 
+            {/* Log Dose Dialog */}
+            <Dialog open={showLogDose} onOpenChange={setShowLogDose}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle className="text-lg font-semibold text-foreground">
+                    Log Medication Dose
+                  </DialogTitle>
+                  <div className="sr-only">Record that you have taken a medication dose</div>
+                </DialogHeader>
+                
+                <div className="space-y-4 py-4">
+                  {loggingMedication && (
+                    <div className="mb-4">
+                      <p className="text-sm text-muted-foreground">
+                        Logging dose for:
+                      </p>
+                      <p className="font-medium text-foreground">{loggingMedication.name}</p>
+                      <p className="text-sm text-muted-foreground">{loggingMedication.dosage}</p>
+                    </div>
+                  )}
+                  
+                  <div>
+                    <Label className="text-sm font-medium text-foreground">
+                      Date Taken <span className="text-destructive">*</span>
+                    </Label>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-left font-normal mt-1"
+                          data-testid="log-dose-date"
+                        >
+                          <CalendarIcon className="mr-2 h-4 w-4" />
+                          {logDoseDate.toLocaleDateString()}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0">
+                        <Calendar
+                          mode="single"
+                          selected={logDoseDate}
+                          onSelect={(date) => date && setLogDoseDate(date)}
+                          disabled={(date) => {
+                            // Disable future dates
+                            const today = new Date();
+                            today.setHours(0, 0, 0, 0);
+                            const checkDate = new Date(date);
+                            checkDate.setHours(0, 0, 0, 0);
+                            return checkDate > today;
+                          }}
+                          initialFocus
+                        />
+                      </PopoverContent>
+                    </Popover>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Select the date when you took this dose
+                    </p>
+                  </div>
+                  
+                  <div>
+                    <Label className="text-sm font-medium text-foreground">
+                      Notes (optional)
+                    </Label>
+                    <Textarea
+                      placeholder="Add any notes about this dose..."
+                      value={logDoseNotes}
+                      onChange={(e) => setLogDoseNotes(e.target.value)}
+                      className="mt-1"
+                      rows={3}
+                      data-testid="log-dose-notes"
+                    />
+                  </div>
+                  
+                  <div className="flex space-x-2 pt-4">
+                    <Button 
+                      className="flex-1"
+                      onClick={handleLogDose}
+                      disabled={logDoseMutation.isPending}
+                      data-testid="confirm-log-dose"
+                    >
+                      {logDoseMutation.isPending ? "Logging..." : "Log Dose"}
+                    </Button>
+                    <Button 
+                      variant="outline" 
+                      className="flex-1"
+                      onClick={() => {
+                        setShowLogDose(false);
+                        setLoggingMedication(null);
+                        setLogDoseNotes("");
+                        setLogDoseDate(new Date());
+                      }}
+                      data-testid="cancel-log-dose"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+
             {/* End Medication Dialog */}
             <Dialog open={showEndMedication} onOpenChange={setShowEndMedication}>
               <DialogContent className="sm:max-w-md">
@@ -4247,7 +4762,7 @@ export default function Tracking() {
                   
                   <div>
                     <Label className="text-sm font-medium text-foreground">
-                      End Date
+                      End Date <span className="text-destructive">*</span>
                     </Label>
                     <Popover>
                       <PopoverTrigger asChild>
@@ -4264,11 +4779,84 @@ export default function Tracking() {
                         <Calendar
                           mode="single"
                           selected={medicationEndDate}
-                          onSelect={(date) => date && setMedicationEndDate(date)}
+                          onSelect={(date) => {
+                            if (date && endingMedication) {
+                              // Get medication start date (startDate is always a string from API)
+                              const startDateStr = String(endingMedication.startDate || '');
+                              const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
+                              
+                              // Get today's date (start of day)
+                              const today = new Date();
+                              today.setHours(0, 0, 0, 0);
+                              
+                              // Get selected end date (start of day)
+                              const endDate = new Date(date);
+                              endDate.setHours(0, 0, 0, 0);
+                              
+                              // Determine minimum allowed date (start date or today, whichever is later)
+                              if (startDate) {
+                                const minDate = startDate > today ? startDate : today;
+                                if (endDate < minDate) {
+                                  toast({
+                                    title: "Invalid date",
+                                    description: `End date must be on or after ${minDate.toLocaleDateString('en-AU')}.`,
+                                    variant: "destructive",
+                                  });
+                                  return;
+                                }
+                              } else if (endDate < today) {
+                                toast({
+                                  title: "Invalid date",
+                                  description: `End date cannot be before today.`,
+                                  variant: "destructive",
+                                });
+                                return;
+                              }
+                              
+                              setMedicationEndDate(date);
+                            }
+                          }}
+                          disabled={(date) => {
+                            if (!endingMedication) return false;
+                            
+                            // Get medication start date (startDate is always a string from API)
+                            const startDateStr = String(endingMedication.startDate || '');
+                            const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
+                            
+                            // Get today's date (start of day)
+                            const today = new Date();
+                            today.setHours(0, 0, 0, 0);
+                            
+                            // Get date to check (start of day)
+                            const checkDate = new Date(date);
+                            checkDate.setHours(0, 0, 0, 0);
+                            
+                            // Disable dates before start date or before today (whichever is later)
+                            if (startDate) {
+                              const minDate = startDate > today ? startDate : today;
+                              return checkDate < minDate;
+                            }
+                            
+                            // If no start date, just disable dates before today
+                            return checkDate < today;
+                          }}
                           initialFocus
                         />
                       </PopoverContent>
                     </Popover>
+                    {endingMedication && (() => {
+                      // Get medication start date (startDate is always a string from API)
+                      const startDateStr = String(endingMedication.startDate || '');
+                      const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
+                      const today = new Date();
+                      today.setHours(0, 0, 0, 0);
+                      const minDate = startDate && startDate > today ? startDate : today;
+                      return (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          End date must be on or after {minDate.toLocaleDateString('en-AU')}
+                        </p>
+                      );
+                    })()}
                   </div>
                   
                   <div className="flex space-x-2 pt-4">
@@ -4583,9 +5171,12 @@ export default function Tracking() {
                         <div className="flex justify-between items-start mb-3">
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-2">
-                              <span className="text-sm font-medium text-muted-foreground" data-testid={`symptom-date-${symptom.id}`}>
-                                📅 {new Date(symptom.date).toLocaleDateString('en-AU')}
-                              </span>
+                              <div className="flex items-center gap-2 px-2.5 py-1 rounded-full border border-border bg-white text-sm text-foreground shadow-xs" data-testid={`symptom-date-${symptom.id}`}>
+                                <CalendarIcon className="h-4 w-4 text-primary" />
+                                <span className="font-medium">
+                                  {new Date(symptom.date).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                </span>
+                              </div>
                               <Badge variant="secondary" className="text-xs">
                                 {uniqueSymptoms.length} {uniqueSymptoms.length === 1 ? 'symptom' : 'symptoms'}
                               </Badge>
@@ -4782,149 +5373,224 @@ export default function Tracking() {
                 </div>
               )}
 
-              <div className="space-y-4">
-                {/* Blood Tests */}
-                <div className="border-b border-border/40 pb-4 last:border-0 last:pb-0">
-                  <h4 className="font-medium text-foreground mb-3 flex items-center gap-2" data-testid="blood-tests-title">
-                    <Droplet className="h-4 w-4 text-red-500" />
-                    Blood Tests
-                  </h4>
-                  {testResults.filter((tr: any) => tr.type === 'blood').length === 0 ? (
-                    <div className="bg-red-50/50 border border-red-100 rounded-lg p-4">
-                      <div className="flex flex-col items-center text-center">
-                        <Droplet className="h-8 w-8 text-red-300 mb-2" />
-                        <p className="text-sm text-muted-foreground" data-testid="no-blood-tests">
-                          No blood tests recorded yet. Add your hormone levels and other blood work results.
-                        </p>
+              <div className="space-y-3">
+                {testResults.length === 0 ? (
+                  <div className="bg-muted/40 border border-border rounded-lg p-4 text-center">
+                    <p className="text-sm text-muted-foreground" data-testid="no-test-results">
+                      No test results recorded yet. Add any appointments or results to see them listed here.
+                    </p>
+                  </div>
+                ) : (
+                  testResults.map((test: any) => (
+                    <Card key={test.id} className="p-4">
+                      <div className="flex justify-between items-start">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <h5 className="font-medium text-foreground">
+                              {formatTestName(test.name)}
+                            </h5>
+                            {test.name === 'endometrial_thickness' && (
+                              <Badge variant="outline" className="text-xs">
+                                Ideal: ≥7mm
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-sm text-muted-foreground mt-1">
+                            Date: {new Date(test.date).toLocaleDateString('en-AU')}
+                          </p>
+                          {test.value && (
+                            <p className="text-sm text-foreground mt-1">
+                              {test.name === 'endometrial_thickness' ? 'Thickness: ' : 'Value: '}
+                              {test.value} {test.unit ? test.unit : ''}
+                            </p>
+                          )}
+                          {test.referenceRange && (
+                            <p className="text-sm text-muted-foreground mt-1">
+                              Reference: {test.referenceRange}
+                            </p>
+                          )}
+                          {test.notes && (
+                            <p className="text-sm text-muted-foreground mt-2">{test.notes}</p>
+                          )}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="ml-2"
+                          onClick={() => handleEditTestResult(test)}
+                          data-testid={`button-edit-test-${test.id}`}
+                        >
+                          <Info size={14} className="mr-1" />
+                          Edit
+                        </Button>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {testResults
-                        .filter((tr: any) => tr.type === 'blood')
-                        .map((test: any) => (
-                          <Card key={test.id} className="p-4">
-                            <div className="flex justify-between items-start">
-                              <div className="flex-1">
-                                <h5 className="font-medium text-foreground">{test.name}</h5>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                  Date: {new Date(test.date).toLocaleDateString('en-AU')}
-                                </p>
-                                {test.value && (
-                                  <p className="text-sm text-foreground mt-1">
-                                    Value: {test.value} {test.unit ? test.unit : ''}
-                                  </p>
-                                )}
-                                {test.notes && (
-                                  <p className="text-sm text-muted-foreground mt-2">{test.notes}</p>
-                                )}
-                              </div>
-                            </div>
-                          </Card>
-                        ))}
-                    </div>
-                  )}
-                </div>
-                
-                {/* Ultrasounds */}
-                <div className="border-b border-border/40 pb-4 last:border-0 last:pb-0">
-                  <h4 className="font-medium text-foreground mb-3 flex items-center gap-2" data-testid="ultrasounds-title">
-                    <Scan className="h-4 w-4 text-blue-500" />
-                    Ultrasounds
-                  </h4>
-                  {testResults.filter((tr: any) => tr.type === 'ultrasound').length === 0 ? (
-                    <div className="bg-blue-50/50 border border-blue-100 rounded-lg p-4">
-                      <div className="flex flex-col items-center text-center">
-                        <Scan className="h-8 w-8 text-blue-300 mb-2" />
-                        <p className="text-sm text-muted-foreground" data-testid="no-ultrasounds">
-                          No ultrasound results logged. Track follicle count, endometrial thickness, and other findings.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {testResults
-                        .filter((tr: any) => tr.type === 'ultrasound')
-                        .map((test: any) => (
-                          <Card key={test.id} className="p-4">
-                            <div className="flex justify-between items-start">
-                              <div className="flex-1">
-                                <div className="flex items-center gap-2">
-                                  <h5 className="font-medium text-foreground">
-                                    {test.name === 'endometrial_thickness' ? 'Lining Scan' : test.name}
-                                  </h5>
-                                  {test.name === 'endometrial_thickness' && (
-                                    <Badge variant="outline" className="text-xs">
-                                      Ideal: ≥7mm
-                                    </Badge>
-                                  )}
-                                </div>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                  Date: {new Date(test.date).toLocaleDateString('en-AU')}
-                                </p>
-                                {test.value && (
-                                  <p className="text-sm text-foreground mt-1">
-                                    {test.name === 'endometrial_thickness' ? 'Thickness: ' : 'Value: '}
-                                    {test.value} {test.unit ? test.unit : ''}
-                                  </p>
-                                )}
-                                {test.notes && (
-                                  <p className="text-sm text-muted-foreground mt-2">{test.notes}</p>
-                                )}
-                              </div>
-                            </div>
-                          </Card>
-                        ))}
-                    </div>
-                  )}
-                </div>
-                
-                {/* Procedures (Egg Collection, etc.) */}
-                <div>
-                  <h4 className="font-medium text-foreground mb-3 flex items-center gap-2" data-testid="procedures-title">
-                    <Scissors className="h-4 w-4 text-purple-500" />
-                    Procedures
-                  </h4>
-                  {testResults.filter((tr: any) => tr.type === 'procedure' || tr.type === 'other').length === 0 ? (
-                    <div className="bg-purple-50/50 border border-purple-100 rounded-lg p-4">
-                      <div className="flex flex-col items-center text-center">
-                        <Scissors className="h-8 w-8 text-purple-300 mb-2" />
-                        <p className="text-sm text-muted-foreground" data-testid="no-procedures">
-                          No procedures recorded. Track egg collection and other procedures.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {testResults
-                        .filter((tr: any) => tr.type === 'procedure' || tr.type === 'other')
-                        .map((test: any) => (
-                          <Card key={test.id} className="p-4">
-                            <div className="flex justify-between items-start">
-                              <div className="flex-1">
-                                <h5 className="font-medium text-foreground">
-                                  {test.name === 'egg_collection' ? 'Egg Collection' : test.name}
-                                </h5>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                  Date: {new Date(test.date).toLocaleDateString('en-AU')}
-                                </p>
-                                {test.value && (
-                                  <p className="text-sm text-foreground mt-1">
-                                    Value: {test.value} {test.unit ? test.unit : ''}
-                                  </p>
-                                )}
-                                {test.notes && (
-                                  <p className="text-sm text-muted-foreground mt-2">{test.notes}</p>
-                                )}
-                              </div>
-                            </div>
-                          </Card>
-                        ))}
-                    </div>
-                  )}
-                </div>
+                    </Card>
+                  ))
+                )}
               </div>
             </Card>
+
+            {/* Edit Test Result Dialog */}
+            {editingTestResult && (
+              <Dialog open={!!editingTestResult} onOpenChange={(open) => !open && setEditingTestResult(null)}>
+                <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                  <DialogHeader>
+                    <DialogTitle>Edit Test Result</DialogTitle>
+                    <DialogDescription>
+                      Update the details of your test result
+                    </DialogDescription>
+                  </DialogHeader>
+                  
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-test-type" className="text-sm font-medium text-foreground">
+                          Test Type <span className="text-red-500">*</span>
+                        </Label>
+                        <Select value={editTestType} onValueChange={setEditTestType}>
+                          <SelectTrigger className="h-11" data-testid="select-edit-test-type">
+                            <SelectValue placeholder="Choose test type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="blood-work">Blood Work</SelectItem>
+                            <SelectItem value="ultrasounds">Ultrasounds</SelectItem>
+                            <SelectItem value="lining-scan">Lining Scan</SelectItem>
+                            <SelectItem value="egg-collection">Egg Collection</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium text-foreground">
+                          Date <span className="text-red-500">*</span>
+                        </Label>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              className="w-full h-11 justify-start text-left font-normal overflow-hidden"
+                              data-testid="edit-test-date-picker"
+                            >
+                              <CalendarIcon className="mr-2 h-4 w-4 flex-shrink-0" />
+                              <span className="truncate">
+                                {editTestDate ? editTestDate.toLocaleDateString('en-AU') : "Pick a date"}
+                              </span>
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                              mode="single"
+                              selected={editTestDate}
+                              onSelect={(date) => date && setEditTestDate(date)}
+                              initialFocus
+                              weekStartsOn={1}
+                            />
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-test-name" className="text-sm font-medium text-foreground">
+                          Test Name
+                        </Label>
+                        <Input
+                          id="edit-test-name"
+                          value={editTestName}
+                          onChange={(e) => setEditTestName(e.target.value)}
+                          placeholder="e.g., hCG, Estradiol"
+                          className="h-11"
+                        />
+                      </div>
+                      
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-test-value" className="text-sm font-medium text-foreground">
+                          Value
+                        </Label>
+                        <Input
+                          id="edit-test-value"
+                          value={editTestValue}
+                          onChange={(e) => setEditTestValue(e.target.value)}
+                          placeholder="e.g., 150"
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-test-unit" className="text-sm font-medium text-foreground">
+                          Unit
+                        </Label>
+                        <Input
+                          id="edit-test-unit"
+                          value={editTestUnit}
+                          onChange={(e) => setEditTestUnit(e.target.value)}
+                          placeholder="e.g., mIU/mL, pg/mL"
+                          className="h-11"
+                        />
+                      </div>
+                      
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-test-reference" className="text-sm font-medium text-foreground">
+                          Reference Range
+                        </Label>
+                        <Input
+                          id="edit-test-reference"
+                          value={editTestReferenceRange}
+                          onChange={(e) => setEditTestReferenceRange(e.target.value)}
+                          placeholder="e.g., 0-5 mIU/mL"
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-test-notes" className="text-sm font-medium text-foreground">
+                        Notes
+                      </Label>
+                      <Textarea
+                        id="edit-test-notes"
+                        value={editTestNotes}
+                        onChange={(e) => setEditTestNotes(e.target.value)}
+                        placeholder="Enter any additional notes..."
+                        className="min-h-[100px] resize-none"
+                        rows={4}
+                      />
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                      <Button 
+                        className="flex-1 h-11 font-medium" 
+                        data-testid="button-update-test"
+                        disabled={!editTestType || updateTestResultMutation.isPending}
+                        onClick={handleUpdateTestResult}
+                      >
+                        {updateTestResultMutation.isPending ? "Updating..." : "Update Test Result"}
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        className="flex-1 h-11 font-medium"
+                        onClick={() => {
+                          setEditingTestResult(null);
+                          setEditTestType("");
+                          setEditTestDate(new Date());
+                          setEditTestNotes("");
+                          setEditTestName("");
+                          setEditTestValue("");
+                          setEditTestUnit("");
+                          setEditTestReferenceRange("");
+                        }}
+                        data-testid="button-cancel-edit-test"
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
 
             {/* Upcoming Events Section */}
             <Card className="rounded-2xl p-6 shadow-sm">
@@ -5181,6 +5847,273 @@ export default function Tracking() {
         </Tabs>
       </div>
 
+      {/* Cycle Summary Dialog - Moved outside tabs to ensure it always renders */}
+      <Dialog open={!!summaryCycle} onOpenChange={(open) => {
+        if (!open) {
+          handleCloseSummary();
+        }
+      }}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold text-foreground">
+              {summaryCycle ? `${summaryCycle.type.toUpperCase()} cycle summary` : "Cycle summary"}
+            </DialogTitle>
+            <DialogDescription>
+              Download, share, or review everything logged during this treatment cycle.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-wrap gap-2 mb-4">
+            <Button
+              size="sm"
+              className="bg-blue-600 text-white hover:bg-blue-700"
+              onClick={() => handleDownloadSummary("pdf")}
+              disabled={downloadingFormat === "pdf" || !summaryCycle}
+            >
+              <Download size={14} className="mr-1" />
+              {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleDownloadSummary("csv")}
+              disabled={downloadingFormat === "csv" || !summaryCycle}
+            >
+              {downloadingFormat === "csv" ? "Preparing..." : "Export CSV"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => handleCopySummaryLink()}
+              disabled={!summaryCycle}
+            >
+              <Copy size={14} className="mr-1" />
+              Copy share link
+            </Button>
+          </div>
+
+          <ScrollArea className="max-h-[60vh] pr-4">
+            {summaryLoading && (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                Gathering your cycle data...
+              </div>
+            )}
+            {!summaryLoading && summaryError && (
+              <EmptySummaryState message="Unable to load summary. Please try again." />
+            )}
+            {!summaryLoading && !summaryError && cycleSummaryData && (
+              <div className="space-y-6">
+                <SummarySection title="Cycle Overview">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      { label: "Cycle type", value: cycleSummaryData.cycle.type?.toUpperCase() || "-" },
+                      { label: "Status", value: toSentenceCase(cycleSummaryData.cycle.status) },
+                      { label: "Result", value: cycleSummaryData.cycle.result ? toSentenceCase(cycleSummaryData.cycle.result) : "-" },
+                      { label: "Start date", value: formatDisplayDate(cycleSummaryData.cycle.startDate) },
+                      { label: "End date", value: cycleSummaryData.cycle.endDate ? formatDisplayDate(cycleSummaryData.cycle.endDate) : "Ongoing" },
+                      { label: "Clinic", value: cycleSummaryData.cycle.clinic || "-" },
+                      { label: "Doctor", value: cycleSummaryData.cycle.doctor || "-" },
+                    ].map((item) => (
+                      <div key={item.label} className="p-3 bg-muted/30 rounded-lg">
+                        <p className="text-xs uppercase text-muted-foreground tracking-wide">{item.label}</p>
+                        <p className="text-sm font-medium text-foreground">{item.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {cycleSummaryData.cycle.notes && (
+                    <p className="text-sm text-muted-foreground mt-3">
+                      <strong>Notes:</strong> {cycleSummaryData.cycle.notes}
+                    </p>
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Treatment Milestones">
+                  {cycleSummaryData.milestones.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Milestone</TableHead>
+                          <TableHead>Expected</TableHead>
+                          <TableHead>Start</TableHead>
+                          <TableHead>End</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.milestones.map((milestone) => (
+                          <TableRow key={milestone.id}>
+                            <TableCell className="font-medium">{milestone.title}</TableCell>
+                            <TableCell>{formatDisplayDate(milestone.date)}</TableCell>
+                            <TableCell>{milestone.startDate ? formatDisplayDate(milestone.startDate) : "-"}</TableCell>
+                            <TableCell>{milestone.endDate ? formatDisplayDate(milestone.endDate) : "-"}</TableCell>
+                            <TableCell>{toSentenceCase(milestone.status)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No milestones recorded" />
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Medications">
+                  {cycleSummaryData.medications.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Medication</TableHead>
+                          <TableHead>Dosage</TableHead>
+                          <TableHead>Frequency</TableHead>
+                          <TableHead>Schedule</TableHead>
+                          <TableHead>Start</TableHead>
+                          <TableHead>End</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.medications.map((medication) => (
+                          <TableRow key={medication.id}>
+                            <TableCell className="font-medium">{medication.name}</TableCell>
+                            <TableCell>{medication.dosage}</TableCell>
+                            <TableCell>{medication.frequency}</TableCell>
+                            <TableCell>{medication.time || "-"}</TableCell>
+                            <TableCell>{formatDisplayDate(medication.startDate)}</TableCell>
+                            <TableCell>{medication.endDate ? formatDisplayDate(medication.endDate) : "Ongoing"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No medications recorded" />
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Test Results">
+                  {cycleSummaryData.testResults.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Value</TableHead>
+                          <TableHead>Reference</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.testResults.map((test) => (
+                          <TableRow key={test.id}>
+                            <TableCell>{formatDisplayDate(test.date)}</TableCell>
+                            <TableCell>{formatTestName(test.type)}</TableCell>
+                            <TableCell className="font-medium">{formatTestName(test.name)}</TableCell>
+                            <TableCell>{test.value ? `${test.value}${test.unit ? ` ${test.unit}` : ""}` : "-"}</TableCell>
+                            <TableCell>{test.referenceRange || "-"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No test results recorded" />
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Symptoms Log">
+                  {cycleSummaryData.symptoms.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Mood</TableHead>
+                          <TableHead>Bloating</TableHead>
+                          <TableHead>Fatigue</TableHead>
+                          <TableHead>Nausea</TableHead>
+                          <TableHead>Headache</TableHead>
+                          <TableHead>Mood Swings</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.symptoms.map((symptom) => (
+                          <TableRow key={symptom.id}>
+                            <TableCell>{formatDisplayDate(symptom.date)}</TableCell>
+                            <TableCell>{symptom.mood || "-"}</TableCell>
+                            <TableCell>{symptom.bloating ? `${symptom.bloating}/5` : "-"}</TableCell>
+                            <TableCell>{symptom.fatigue ? `${symptom.fatigue}/5` : "-"}</TableCell>
+                            <TableCell>{symptom.nausea ? `${symptom.nausea}/5` : "-"}</TableCell>
+                            <TableCell>{symptom.headache ? `${symptom.headache}/5` : "-"}</TableCell>
+                            <TableCell>{symptom.moodSwings ? `${symptom.moodSwings}/5` : "-"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No symptoms recorded" />
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Appointments">
+                  {cycleSummaryData.appointments.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date & Time</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead>Title</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Doctor</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.appointments.map((appointment) => (
+                          <TableRow key={appointment.id}>
+                            <TableCell>{formatDisplayDateTime(appointment.date)}</TableCell>
+                            <TableCell>{appointment.type}</TableCell>
+                            <TableCell className="font-medium">{appointment.title}</TableCell>
+                            <TableCell>{appointment.location || "-"}</TableCell>
+                            <TableCell>{appointment.doctorName || "-"}</TableCell>
+                            <TableCell>{appointment.completed ? "Completed" : "Scheduled"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No appointments recorded" />
+                  )}
+                </SummarySection>
+
+                <SummarySection title="Events & Notes">
+                  {cycleSummaryData.events.length ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead>Title</TableHead>
+                          <TableHead>Phase</TableHead>
+                          <TableHead>Outcome</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cycleSummaryData.events.map((event) => (
+                          <TableRow key={event.id}>
+                            <TableCell>{formatDisplayDate(event.date)}</TableCell>
+                            <TableCell>{event.eventType}</TableCell>
+                            <TableCell className="font-medium">{event.title}</TableCell>
+                            <TableCell>{event.phase || "-"}</TableCell>
+                            <TableCell>{event.outcome ? toSentenceCase(event.outcome) : "-"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <EmptySummaryState message="No events recorded" />
+                  )}
+                </SummarySection>
+              </div>
+            )}
+          </ScrollArea>
+        </DialogContent>
+      </Dialog>
+
       {/* Cancel Cycle Confirmation Dialog */}
       <AlertDialog open={showCancelCycleDialog} onOpenChange={setShowCancelCycleDialog}>
         <AlertDialogContent>
@@ -5192,12 +6125,34 @@ export default function Tracking() {
           </AlertDialogHeader>
           <div className="space-y-4 mt-4">
             <div>
-              <Label htmlFor="cancel-reason" className="text-sm font-medium">
+              <Label htmlFor="cancel-reason-select" className="text-sm font-medium">
                 Reason (Optional)
               </Label>
+              <Select
+                value={selectedCancelReason}
+                onValueChange={setSelectedCancelReason}
+              >
+                <SelectTrigger id="cancel-reason-select" className="mt-1">
+                  <SelectValue placeholder="Select a reason (optional)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="treatment_discontinued">Treatment Discontinued</SelectItem>
+                  <SelectItem value="medical_reasons">Medical Reasons</SelectItem>
+                  <SelectItem value="personal_reasons">Personal Reasons</SelectItem>
+                  <SelectItem value="financial_reasons">Financial Reasons</SelectItem>
+                  <SelectItem value="switching_clinic">Switching Clinic/Doctor</SelectItem>
+                  <SelectItem value="pregnancy_achieved">Pregnancy Achieved (Natural)</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="cancel-reason-notes" className="text-sm font-medium">
+                Additional Notes (Optional)
+              </Label>
               <Textarea
-                id="cancel-reason"
-                placeholder="Let us know why you're cancelling this cycle..."
+                id="cancel-reason-notes"
+                placeholder="Add any additional details..."
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="mt-1 min-h-[80px]"
@@ -5209,6 +6164,7 @@ export default function Tracking() {
             <AlertDialogCancel 
               onClick={() => {
                 setCancelReason("");
+                setSelectedCancelReason("");
                 setShowCancelCycleDialog(false);
               }}
               data-testid="button-cancel-cycle-dialog"

@@ -2,23 +2,53 @@ import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Calendar as CalendarIcon, Bell, Lightbulb, Stethoscope, Activity, Plus, BookOpen, Clock, ArrowRight, ClipboardList, ExternalLink } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import type { Cycle, Appointment } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getSuggestedSymptomsFromMilestone } from "@/lib/cycleUtils";
-import { useEffect, useMemo, useState } from "react";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay } from "@/lib/cycleUtils";
+import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
 import HamburgerMenu from "@/components/hamburger-menu";
-import { getRelevantArticles, getFeaturedArticles, formatReadingTime, getCategoryIcon, formatCategory, type EducationArticleData } from "@/lib/educationUtils";
+import { getRelevantArticles, formatReadingTime, getCategoryIcon, formatCategory, type EducationArticleData } from "@/lib/educationUtils";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { startOfDay } from "date-fns";
 export default function Home() {
+  const [location] = useLocation();
+  const calendarRef = useRef<HTMLDivElement>(null);
 
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
+
+  // Scroll to calendar if hash is present in URL
+  useEffect(() => {
+    const scrollToCalendar = () => {
+      if (window.location.hash === '#calendar') {
+        // Wait a bit longer to ensure the page is fully rendered
+        setTimeout(() => {
+          if (calendarRef.current) {
+            const elementTop = calendarRef.current.offsetTop;
+            window.scrollTo({
+              top: elementTop - 20, // Add some offset from top
+              behavior: 'smooth'
+            });
+          }
+        }, 500);
+      }
+    };
+
+    // Check immediately and after a delay
+    scrollToCalendar();
+    
+    // Also listen for hash changes
+    window.addEventListener('hashchange', scrollToCalendar);
+    
+    return () => {
+      window.removeEventListener('hashchange', scrollToCalendar);
+    };
+  }, [location, activeCycle]); // Also depend on activeCycle to ensure calendar is rendered
 
   const { data: upcomingAppointments = [] } = useQuery<Appointment[]>({
     queryKey: ["/api/appointments/upcoming"],
@@ -59,10 +89,6 @@ export default function Home() {
     return markers;
   }, [activeCycle?.id, cycleMilestones]);
 
-  const suggestedSymptoms = useMemo(() => {
-    if (!todaysInsights) return [];
-    return getSuggestedSymptomsFromMilestone(todaysInsights);
-  }, [todaysInsights]);
 
   useEffect(() => {
     if (!activeCycle) {
@@ -224,9 +250,8 @@ export default function Home() {
           const articles = await getRelevantArticles(phaseSlug, activeCycle.type, 3);
           setRelevantArticles(articles);
         } else {
-          // Show featured articles if no active cycle
-          const articles = await getFeaturedArticles(3);
-          setRelevantArticles(articles);
+          // Don't show articles if no active cycle
+          setRelevantArticles([]);
         }
       } catch (error) {
         console.error('Error loading educational content:', error);
@@ -246,11 +271,20 @@ export default function Home() {
   }
 
   function getCycleProgress() {
-    if (!activeCycle || !cycleMilestones.length || !milestones.length) {
+    if (!activeCycle) {
+      return 0;
+    }
+
+    // If cycle is completed or cancelled, don't show 100% unless all milestones are complete
+    const isCycleEnded = activeCycle.status === 'completed' || activeCycle.status === 'cancelled';
+    
+    if (!cycleMilestones.length || !milestones.length) {
       // Fallback to day-based calculation if no milestone data
       const day = getCycleDay();
       const estimate = activeCycle ? getEstimatedCycleLength(activeCycle.type) : 28;
-      return Math.min((day / estimate) * 100, 100);
+      const dayBasedProgress = Math.min((day / estimate) * 100, 100);
+      // Don't show 100% if cycle is ended
+      return isCycleEnded ? Math.min(dayBasedProgress, 99) : dayBasedProgress;
     }
     
     // Calculate progress based on completed milestones
@@ -259,7 +293,20 @@ export default function Home() {
       m.status === 'completed' || m.completed === true
     ).length;
     
-    return Math.min((completedMilestones / totalMilestones) * 100, 100);
+    const milestoneProgress = (completedMilestones / totalMilestones) * 100;
+    
+    // Only show 100% if all milestones are complete AND cycle is still active
+    if (milestoneProgress >= 100) {
+      const allMilestonesComplete = completedMilestones === totalMilestones;
+      if (allMilestonesComplete && !isCycleEnded) {
+        return 100;
+      } else {
+        // If cycle is ended or not all milestones complete, cap at 99%
+        return Math.min(milestoneProgress, 99);
+      }
+    }
+    
+    return Math.min(milestoneProgress, 100);
   }
 
   const getGreeting = () => {
@@ -385,7 +432,7 @@ export default function Home() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground mb-2" data-testid="cycle-day-info">
-                Day {cycleDay} of {cycleTypeLabelShort} • {Math.round(cycleProgressPercent)}% complete
+                Day {cycleDay} of {cycleTypeLabelShort}
               </p>
               {estimatedCycleLength > 0 && (
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-4">
@@ -643,145 +690,15 @@ export default function Home() {
           </Card>
         )}
 
-        {/* Suggested Symptoms Section */}
-        {activeCycle && todaysInsights && (
-          <Card className="rounded-2xl p-6 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3 mb-4">
-              <div className="flex items-center space-x-3">
-              <Stethoscope className="text-muted-foreground" size={20} />
-              <h3 className="font-semibold text-card-foreground" data-testid="suggested-symptoms-title">
-                Suggested Symptoms
-              </h3>
-              </div>
-              <Badge variant="secondary" className="text-xs">
-                Day {cycleDay}
-              </Badge>
-              <Badge variant="outline" className="text-xs">
-                {todaysInsights.name}
-              </Badge>
-            </div>
-            
-            {suggestedSymptoms.length > 0 ? (
-                <div className="space-y-3">
-                  <p className="text-sm text-muted-foreground mb-3" data-testid="suggested-symptoms-description">
-                  Based on current medical guidance for this stage, you may notice:
-                  </p>
-                  <div className="grid grid-cols-1 gap-2">
-                  {suggestedSymptoms.map((symptom, index) => (
-                      <div 
-                        key={index} 
-                        className="flex items-start space-x-2 p-3 bg-muted/50 rounded-lg border border-border"
-                        data-testid={`suggested-symptom-${index}`}
-                      >
-                        <AlertCircle className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-sm font-medium text-card-foreground">
-                          {symptom}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Logged from {todaysInsights.name.toLowerCase()} stage templates
-                        </p>
-                      </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-border">
-                    <p className="text-xs text-muted-foreground italic" data-testid="suggested-symptoms-note">
-                    💡 These symptom expectations come from your cycle stage template. Track anything you experience in the Tracking tab so your care team can review changes.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center py-4">
-                  <p className="text-sm text-muted-foreground" data-testid="no-suggested-symptoms">
-                  No specific symptoms are highlighted for this phase. Keep logging how you feel so we can personalize future guidance.
-                  </p>
-                </div>
-            )}
-          </Card>
-        )}
-
-        {/* Educational Content Section */}
-        {relevantArticles.length > 0 && (
-          <Card className="rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-3">
-                <BookOpen className="text-muted-foreground" size={20} />
-                <h3 className="font-semibold text-card-foreground" data-testid="education-title">
-                  {activeCycle && currentPhase ? "Helpful Resources for Your Phase" : "Featured Articles"}
-                </h3>
-              </div>
-              <Link href="/education">
-                <Button variant="ghost" size="sm" data-testid="button-view-all-articles">
-                  <span className="text-xs">View All</span>
-                  <ArrowRight size={14} className="ml-1" />
-                </Button>
-              </Link>
-            </div>
-
-            <div className="space-y-3">
-              {relevantArticles.map((article, index) => {
-                // Ensure slug exists and is valid
-                if (!article.slug || typeof article.slug !== 'string') {
-                  console.warn('Article missing valid slug:', article);
-                  return null;
-                }
-                
-                const articlePath = `/education/${article.slug}`;
-                
-                return (
-                  <Link 
-                    key={article.id} 
-                    href={articlePath}
-                  >
-                  <div 
-                    className="flex items-start space-x-3 p-3 rounded-lg hover:bg-accent transition-colors cursor-pointer"
-                    data-testid={`article-card-${index}`}
-                  >
-                    <div className="text-2xl flex-shrink-0">
-                      {getCategoryIcon(article.category)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Badge variant="secondary" className="text-xs">
-                          {formatCategory(article.category)}
-                        </Badge>
-                        {article.featured && (
-                          <Badge className="bg-pink-500 text-white text-xs">
-                            Featured
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="font-medium text-sm text-card-foreground line-clamp-1 mb-1" data-testid={`article-title-${index}`}>
-                        {article.title}
-                      </p>
-                      <p className="text-xs text-muted-foreground line-clamp-2 mb-2" data-testid={`article-summary-${index}`}>
-                        {article.summary}
-                      </p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          <span>{formatReadingTime(article.readingTime)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-                );
-              })}
-            </div>
-          </Card>
-        )}
-
         {/* Next Appointments */}
         <Card className="rounded-2xl p-6 shadow-sm">
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center space-x-3">
-            <Bell className="text-muted-foreground" size={20} />
+            <div className="flex items-center gap-3">
+              <Bell className="text-muted-foreground" size={22} />
               <div>
-            <h3 className="font-semibold text-card-foreground" data-testid="appointments-title">
-              Next Appointments
-            </h3>
+                <h3 className="font-semibold text-card-foreground leading-tight" data-testid="appointments-title">
+                  Next Appointments
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   We'll surface the most urgent visits for your care team.
                 </p>
@@ -794,7 +711,7 @@ export default function Home() {
                   New
                 </Button>
               </Link>
-              <Link href="/tracking?tab=events">
+              <Link href="/doctors">
                 <Button variant="ghost" size="sm" className="text-xs">
                   View all
                 </Button>
@@ -864,7 +781,9 @@ export default function Home() {
         </Card>
 
         {/* Calendar */}
-        <CycleCalendar activeCycle={activeCycle} />
+        <div id="cycle-calendar" ref={calendarRef}>
+          <CycleCalendar activeCycle={activeCycle} />
+        </div>
       </div>
     </div>
   );

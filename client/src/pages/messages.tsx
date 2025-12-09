@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Send, MessageCircle, User, Users, Inbox } from "lucide-react";
+import { ArrowLeft, Send, MessageCircle, User, Users, Inbox, Info } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
@@ -56,6 +57,7 @@ export default function Messages() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [newMessage, setNewMessage] = useState("");
+  const [showStartConversationDialog, setShowStartConversationDialog] = useState(false);
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
@@ -204,6 +206,50 @@ export default function Messages() {
                   Forum
                 </Button>
               </div>
+              <Dialog open={showStartConversationDialog} onOpenChange={setShowStartConversationDialog}>
+                <DialogTrigger asChild>
+                  <Button
+                    size="sm"
+                    className="w-full"
+                    data-testid="button-start-new-conversation"
+                  >
+                    <MessageCircle size={14} className="mr-2" />
+                    Start New Conversation
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Start a New Conversation</DialogTitle>
+                    <DialogDescription>
+                      Here's how you can start chatting with community members
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="flex items-start gap-3 p-3 bg-muted/50 rounded-lg">
+                      <Info className="h-5 w-5 text-primary mt-0.5 flex-shrink-0" />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium mb-1">From the Forum</p>
+                        <p className="text-xs text-muted-foreground mb-3">
+                          Go to the Community Forum and click "Chat" or "Reply" on any post to start a conversation with the author.
+                        </p>
+                        <Button
+                          size="sm"
+                          className="w-full"
+                          onClick={() => {
+                            setShowStartConversationDialog(false);
+                            setLocation("/community");
+                          }}
+                        >
+                          Go to Forum
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="text-xs text-muted-foreground text-center">
+                      💡 Tip: You can also reply to posts publicly, which will appear in the forum discussion.
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
               {conversations.length > 0 && (
                 <Input
                   placeholder="Search conversations"
@@ -220,12 +266,28 @@ export default function Messages() {
                     Loading conversations...
                   </div>
                 ) : filteredConversations.length === 0 ? (
-                  <div className="text-center text-sm text-muted-foreground py-12 px-4">
+                  <div className="text-center text-sm text-muted-foreground py-12 px-4 space-y-4">
                     <Inbox className="mx-auto mb-3 text-muted-foreground" size={40} />
-                    <p>No conversations yet</p>
-                    <p className="text-xs mt-1">
-                      Start chatting from any community post.
-                    </p>
+                    <div>
+                      <p className="font-medium mb-1">No conversations yet</p>
+                      <p className="text-xs text-muted-foreground">
+                        Start chatting from any community post or reply to a discussion.
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        onClick={() => setLocation("/community")}
+                        data-testid="button-start-conversation"
+                      >
+                        <MessageCircle size={14} className="mr-2" />
+                        Go to Forum
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        Click "Chat" or "Reply" on any post to start a conversation
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   filteredConversations.map((conversation) => {

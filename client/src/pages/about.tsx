@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft } from "lucide-react";
 import { useLocation } from "wouter";
 
@@ -62,7 +62,7 @@ export default function About() {
               <Button
                 variant="outline"
                 className="w-full justify-start"
-                onClick={() => window.open("/privacy", "_blank")}
+                onClick={() => setLocation("/privacy")}
                 data-testid="button-privacy-policy"
               >
                 Privacy Policy
@@ -70,7 +70,7 @@ export default function About() {
               <Button
                 variant="outline"
                 className="w-full justify-start"
-                onClick={() => window.open("/terms", "_blank")}
+                onClick={() => setLocation("/terms")}
                 data-testid="button-terms-of-service"
               >
                 Terms of Service

@@ -21,6 +21,8 @@ import Settings from "@/pages/settings";
 import About from "@/pages/about";
 import Help from "@/pages/help";
 import FAQs from "@/pages/faqs";
+import Privacy from "@/pages/privacy";
+import Terms from "@/pages/terms";
 import EducationPage, { ArticleViewPage } from "@/pages/education";
 import EventsPage from "@/pages/events";
 import ShareSummary from "@/pages/share-summary";
@@ -75,6 +77,8 @@ function Router() {
               <Route path="/about" component={About} />
               <Route path="/help" component={Help} />
               <Route path="/faqs" component={FAQs} />
+              <Route path="/privacy" component={Privacy} />
+              <Route path="/terms" component={Terms} />
             </Layout>
           )}
         </>

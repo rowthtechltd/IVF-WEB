@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useRoute } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import type { Cycle } from "@shared/schema";
+import type { Cycle, Event } from "@shared/schema";
 import { 
   ArrowLeft, 
   Star, 
@@ -124,6 +124,23 @@ export default function DoctorDetail() {
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
+
+  // Fetch user events to surface appointments for this doctor
+  const { data: userEvents = [] } = useQuery<Event[]>({
+    queryKey: ["/api/events"],
+  });
+
+  const doctorAppointments = useMemo(() => {
+    if (!doctor?.name) return [];
+    const doctorName = doctor.name.trim().toLowerCase();
+    return (userEvents || [])
+      .filter(
+        (event) =>
+          event.eventType === "doctor_visit" &&
+          event.doctorName?.trim().toLowerCase() === doctorName,
+      )
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  }, [doctor?.name, userEvents]);
 
   // Create review mutation
   const createReviewMutation = useMutation({
@@ -734,6 +751,62 @@ export default function DoctorDetail() {
         </div>
       </div>
 
+      {/* Appointments with this doctor */}
+      <div className="px-6 mb-6">
+        <Card className="p-5 shadow-sm rounded-2xl">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-base font-semibold text-foreground">Appointments with this doctor</h3>
+              <p className="text-sm text-muted-foreground">Upcoming and recent visits booked for {doctor?.name}</p>
+            </div>
+          </div>
+
+          {doctorAppointments.length > 0 ? (
+            <div className="space-y-3">
+              {doctorAppointments.map((apt) => {
+                const dateObj = new Date(apt.date);
+                const dateLabel = isNaN(dateObj.getTime())
+                  ? apt.date
+                  : dateObj.toLocaleDateString("en-AU", { month: "short", day: "numeric", year: "numeric" });
+                const timeLabel = isNaN(dateObj.getTime())
+                  ? ""
+                  : dateObj.toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" });
+                return (
+                  <div key={apt.id} className="flex items-start justify-between p-3 rounded-xl border border-border bg-muted/40">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-foreground truncate">{apt.title || "Appointment"}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {dateLabel}
+                        {timeLabel ? ` • ${timeLabel}` : ""}
+                      </p>
+                      {apt.location && (
+                        <p className="text-sm text-muted-foreground truncate">
+                          Location: {apt.location}
+                        </p>
+                      )}
+                      {apt.notes && (
+                        <p className="text-sm text-muted-foreground truncate">
+                          Notes: {apt.notes}
+                        </p>
+                      )}
+                    </div>
+                    <Badge variant={apt.completed ? "secondary" : "outline"}>
+                      {apt.completed ? "Completed" : "Scheduled"}
+                    </Badge>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-6">
+              <p className="text-sm text-muted-foreground">
+                No appointments found for this doctor yet.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
+
       {/* Contact Information */}
       <div className="px-6 mb-6">
         <Card className="rounded-2xl p-5 border-2 border-gray-200">
@@ -886,12 +959,11 @@ export default function DoctorDetail() {
                     <Button 
                       size="sm"
                       variant="outline"
-                      className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 whitespace-nowrap"
+                      className="bg-white border-2 border-gray-300 text-black hover:bg-gray-50 text-xs sm:text-sm"
                       data-testid="button-create-doctor"
                     >
-                      <Plus size={14} className="mr-2" />
-                      <span className="hidden sm:inline">Add Doctor/Clinic</span>
-                      <span className="sm:hidden">Add</span>
+                      <Plus size={14} className="mr-1.5 flex-shrink-0" />
+                      <span className="whitespace-normal sm:whitespace-nowrap">Add Doctor/Clinic</span>
                     </Button>
                   </DialogTrigger>
                   <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -1038,12 +1110,11 @@ export default function DoctorDetail() {
                 <DialogTrigger asChild>
                   <Button 
                     size="sm"
-                    className="bg-black text-white hover:bg-gray-800 whitespace-nowrap"
+                    className="bg-black text-white hover:bg-gray-800 text-xs sm:text-sm"
                     data-testid="button-write-review"
                   >
-                    <MessageSquare size={14} className="mr-2" />
-                    <span className="hidden sm:inline">Write Review</span>
-                    <span className="sm:hidden">Review</span>
+                    <MessageSquare size={14} className="mr-1.5 flex-shrink-0" />
+                    <span className="whitespace-normal sm:whitespace-nowrap">Write Review</span>
                   </Button>
                 </DialogTrigger>
                 <DialogContent className="max-w-md">
@@ -1089,9 +1160,9 @@ export default function DoctorDetail() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-4 items-end">
                       <div>
-                        <Label htmlFor="review-price" className="text-sm font-medium">
+                        <Label htmlFor="review-price" className="text-sm font-medium whitespace-nowrap leading-tight">
                           Price (Optional)
                         </Label>
                         <Input
@@ -1100,16 +1171,16 @@ export default function DoctorDetail() {
                           placeholder="e.g., 5000"
                           value={reviewPrice}
                           onChange={(e) => setReviewPrice(e.target.value)}
-                          className="mt-1"
+                          className="mt-1 h-11"
                           data-testid="input-review-price"
                         />
                       </div>
                       <div>
-                        <Label htmlFor="review-treatment-type" className="text-sm font-medium">
+                        <Label htmlFor="review-treatment-type" className="text-sm font-medium whitespace-nowrap leading-tight">
                           Treatment Type (Optional)
                         </Label>
                         <Select value={reviewTreatmentType || undefined} onValueChange={(value) => setReviewTreatmentType(value || "")}>
-                          <SelectTrigger className="mt-1" data-testid="select-review-treatment-type">
+                          <SelectTrigger className="mt-1 h-11 truncate" data-testid="select-review-treatment-type">
                             <SelectValue placeholder="Select type (Optional)" />
                           </SelectTrigger>
                           <SelectContent>
