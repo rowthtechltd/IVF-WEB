@@ -22,7 +22,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Regular transvaginal ultrasounds and estradiol blood tests to titrate dose",
     patientNotes: "Rotate injection sites; follow clinic dosage instructions precisely",
     reference: "TGA product info / clinic leaflets",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-gonal-f"
   },
   {
     id: "puregon",
@@ -43,7 +43,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Regular scans & estradiol",
     patientNotes: "Pre-fill pens or cartridges; keep refrigerated",
     reference: "TGA / clinic materials",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-puregon"
   },
   {
     id: "menopur",
@@ -65,7 +65,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Monitor via scans & E2; hMG may be chosen in certain responders",
     patientNotes: "Follow mixing instructions if using vial",
     reference: "TGA / clinic guidance",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-menopur"
   },
   {
     id: "orgalutran",
@@ -86,7 +86,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Clinic monitors LH/E2 and follicle size; antagonist used to time ovulation prevention",
     patientNotes: "Administer at same time daily",
     reference: "TGA / clinic leaflet",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-orgalutran"
   },
   {
     id: "cetrotide",
@@ -106,7 +106,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Monitoring as above",
     patientNotes: "Follow clinic instructions",
     reference: "TGA/clinic resources",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-cetrotide"
   },
   {
     id: "lucrin",
@@ -147,7 +147,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Very strict timing; clinic gives exact time",
     patientNotes: "Set multiple alarms; confirm time with clinic",
     reference: "TGA / clinic protocols",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-ovidrel"
   },
   {
     id: "pregnyl",
@@ -207,7 +207,7 @@ export const MEDICATION_INFO_SEED: InsertMedicationInfo[] = [
     monitoringNotes: "Clinic advises duration based on protocol",
     patientNotes: "Use as directed; avoid intercourse/insert until advised",
     reference: "TGA / product leaflet",
-    videoLink: ""
+    videoLink: "https://www.youtube.com/watch?v=example-crinone"
   },
   {
     id: "utrogestan",

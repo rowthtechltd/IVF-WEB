@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   index,
+  uniqueIndex,
   jsonb,
   pgTable,
   timestamp,
@@ -246,6 +247,19 @@ export const forumComments = pgTable("forum_comments", {
   anonymous: boolean("anonymous").default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// Forum post reactions (one reaction per user per post)
+export const forumPostReactions = pgTable("forum_post_reactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  postId: varchar("post_id").notNull().references(() => forumPosts.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reaction: varchar("reaction").notNull(), // like, love, happy, celebrate, wow, sad
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => ({
+  // Unique constraint: one reaction per user per post
+  postUserUnique: uniqueIndex("forum_post_reactions_post_user_unique").on(table.postId, table.userId),
+}));
 
 // Chat messages with AI
 export const chatMessages = pgTable("chat_messages", {
@@ -622,6 +636,8 @@ export type InsertForumPost = z.infer<typeof insertForumPostSchema>;
 export type ForumPost = typeof forumPosts.$inferSelect;
 export type InsertForumComment = z.infer<typeof insertForumCommentSchema>;
 export type ForumComment = typeof forumComments.$inferSelect;
+export type ForumPostReaction = typeof forumPostReactions.$inferSelect;
+export type InsertForumPostReaction = typeof forumPostReactions.$inferInsert;
 export type InsertChatMessage = z.infer<typeof insertChatMessageSchema>;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type InsertDirectMessage = z.infer<typeof insertDirectMessageSchema>;

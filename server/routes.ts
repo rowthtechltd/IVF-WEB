@@ -1170,6 +1170,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.patch("/api/test-results/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the test result belongs to the user
+      const existingResult = await storage.getTestResultById(id);
+      if (!existingResult) {
+        return res.status(404).json({ message: "Test result not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingResult.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      const updateData = req.body;
+      const result = await storage.updateTestResult(id, updateData);
+      res.json(result);
+    } catch (error) {
+      console.error("Error updating test result:", error);
+      res.status(500).json({ message: "Failed to update test result" });
+    }
+  });
+
   // Appointment routes
   app.get(
     "/api/appointments/upcoming",
@@ -1190,6 +1216,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/appointments", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.id;
       const payload = { ...req.body };
 
       if (payload.date) {
@@ -1201,6 +1228,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const appointmentData = insertAppointmentSchema.parse(payload);
+      
+      // CRITICAL SECURITY: Validate that the cycle belongs to the authenticated user
+      const cycle = await storage.getCycleById(appointmentData.cycleId);
+      if (!cycle) {
+        return res.status(404).json({ message: "Cycle not found" });
+      }
+      if (cycle.userId !== userId) {
+        console.error(`[SECURITY] User ${userId} attempted to create appointment for cycle ${appointmentData.cycleId} owned by ${cycle.userId}`);
+        return res.status(403).json({ message: "Access denied: Cycle does not belong to you" });
+      }
       
       // storage.createAppointment will check for duplicates and return existing if found
       // This is the single source of truth for duplicate prevention
@@ -1507,12 +1544,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/forum/posts", async (req, res) => {
+  app.get("/api/forum/posts", async (req: any, res) => {
     try {
       const { category, limit } = req.query;
+      const userId = req.user?.id; // Get userId if authenticated
       const posts = await storage.getForumPosts(
         category as string,
         limit ? parseInt(limit as string) : undefined,
+        userId,
       );
       res.json(posts);
     } catch (error) {

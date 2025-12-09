@@ -87,14 +87,27 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
     queryKey: ["/api/appointments/upcoming"],
   });
 
-  // Deduplicate appointments - use Set to track unique IDs
+  // Deduplicate appointments and filter by cycle status
   const appointments = useMemo(() => {
     if (!rawAppointments || rawAppointments.length === 0) return [];
+    
+    // Filter appointments based on activeCycle status
+    // If there's an activeCycle and it's not active (cancelled/completed), don't show appointments
+    if (activeCycle && activeCycle.status !== "active") {
+      return []; // Don't show appointments for cancelled/completed cycles
+    }
+    
+    // If there's an activeCycle, only show appointments from that cycle
+    // Otherwise, show all appointments (backend already filters to active cycles only)
+    let filtered = rawAppointments;
+    if (activeCycle) {
+      filtered = rawAppointments.filter(apt => apt.cycleId === activeCycle.id);
+    }
     
     const seenIds = new Set<string>();
     const unique: Appointment[] = [];
     
-    for (const apt of rawAppointments) {
+    for (const apt of filtered) {
       if (!seenIds.has(apt.id)) {
         seenIds.add(apt.id);
         unique.push(apt);
@@ -116,7 +129,7 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
     }
     
     return final;
-  }, [rawAppointments]);
+  }, [rawAppointments, activeCycle]);
 
   const { data: milestones = [] } = useQuery<Milestone[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "/milestones"] : [],
@@ -322,13 +335,17 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
               Cycle Milestones
             </h4>
             <div className="space-y-2">
-              {selectedDay.milestones.map((milestone) => (
+                {selectedDay.milestones.map((milestone) => (
                 <div
                   key={milestone.id}
-                  className="rounded-lg border border-red-100 bg-red-50/40 p-2 text-sm"
+                  className="rounded-lg border p-2 text-sm"
+                  style={{ 
+                    borderColor: '#CEBEB7',
+                    backgroundColor: '#ECE9E0'
+                  }}
                 >
-                  <p className="font-medium text-red-700">{milestone.title}</p>
-                  <p className="text-xs text-red-600 capitalize">
+                  <p className="font-medium" style={{ color: '#6C5C4D' }}>{milestone.title}</p>
+                  <p className="text-xs capitalize" style={{ color: '#B7A694' }}>
                     {milestone.status || "pending"}
                   </p>
                 </div>
@@ -346,12 +363,16 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
               {selectedDay.events.map((event) => (
                 <div
                   key={event.id}
-                  className="rounded-lg border border-emerald-100 bg-emerald-50/40 p-2 text-sm"
+                  className="rounded-lg border p-2 text-sm"
+                  style={{ 
+                    borderColor: '#CEBEB7',
+                    backgroundColor: '#E2DACF'
+                  }}
                 >
-                  <p className="font-medium text-emerald-700">
+                  <p className="font-medium" style={{ color: '#6C5C4D' }}>
                     {event.title}
                   </p>
-                  <p className="text-xs text-emerald-600 capitalize">
+                  <p className="text-xs capitalize" style={{ color: '#B7A694' }}>
                     {event.eventType.replace(/_/g, " ")}{" "}
                     {event.time ? `• ${event.time}` : ""}
                   </p>
@@ -365,9 +386,13 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
               {selectedDay.symptoms.map((symptom) => (
                 <div
                   key={symptom.id}
-                  className="rounded-lg border border-emerald-100 bg-emerald-50/40 p-2 text-sm"
+                  className="rounded-lg border p-2 text-sm"
+                  style={{ 
+                    borderColor: '#CEBEB7',
+                    backgroundColor: '#E2DACF'
+                  }}
                 >
-                  <p className="font-medium text-emerald-700">Symptoms logged</p>
+                  <p className="font-medium" style={{ color: '#6C5C4D' }}>Symptoms logged</p>
                   <p className="text-xs text-muted-foreground">
                     {formatSymptomDetails(symptom)}
                   </p>
@@ -450,42 +475,48 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
           return (
             <button
               key={dayData.day}
-                type="button"
-                onClick={() => openSummary(dayData.date, dayData.cycleDay)}
+              type="button"
+              onClick={() => openSummary(dayData.date, dayData.cycleDay)}
               className={`
                 aspect-square rounded-lg text-xs font-medium relative
-                  transition-colors flex flex-col items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80
-                  ${dayData.isToday ? "bg-primary text-primary-foreground" : "hover:bg-accent"}
-                `}
-                aria-label={`View details for ${dayData.day} ${monthName}`}
+                transition-colors flex flex-col items-center justify-start pt-1 pb-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80
+                ${dayData.isToday ? "text-white" : "hover:bg-[#E3DBD6]"}
+              `}
+              style={dayData.isToday ? { backgroundColor: '#6C5C4D' } : {}}
+              aria-label={`View details for ${dayData.day} ${monthName}`}
               data-testid={`calendar-day-${dayData.day}`}
             >
-              <span className="text-xs">{dayData.day}</span>
+              <span className="text-xs leading-tight">{dayData.day}</span>
               
-              {dayData.cycleDay && (
-                  <span className="text-[10px] font-semibold text-primary mt-0.5">
+              <div className="h-[18px] flex items-center justify-center">
+                {dayData.cycleDay && (
+                  <span className="text-[10px] font-semibold" style={{ color: '#6C5C4D' }}>
                     Day {dayData.cycleDay}
-                </span>
-              )}
+                  </span>
+                )}
+              </div>
 
-              <div className="flex gap-0.5 mt-0.5">
-                  {dayData.hasLoggedData && (
-                    <div
-                      className="w-1.5 h-1.5 rounded-full bg-emerald-500"
-                      data-testid={`log-indicator-${dayData.day}`}
-                    />
-                  )}
+              <div className="flex gap-0.5 mt-0.5 min-h-[8px]">
+                {dayData.hasLoggedData && (
+                  <div
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: '#BFBFAE' }}
+                    data-testid={`log-indicator-${dayData.day}`}
+                  />
+                )}
                 {dayData.hasAppointment && (
-                    <div
-                      className="w-1.5 h-1.5 rounded-full bg-sky-500"
-                      data-testid={`appointment-indicator-${dayData.day}`}
-                    />
+                  <div
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: '#CEBEB7' }}
+                    data-testid={`appointment-indicator-${dayData.day}`}
+                  />
                 )}
                 {dayData.hasMilestone && (
-                    <div
-                      className="w-1.5 h-1.5 rounded-full bg-red-500"
-                      data-testid={`milestone-indicator-${dayData.day}`}
-                    />
+                  <div
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: '#6C5C4D' }}
+                    data-testid={`milestone-indicator-${dayData.day}`}
+                  />
                 )}
               </div>
             </button>
@@ -495,15 +526,15 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
 
         <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground justify-center">
           <div className="flex items-center gap-1">
-            <div className="w-2 h-2 rounded-full bg-emerald-500" />
+            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: '#BFBFAE' }} />
             <span>Logged data</span>
           </div>
         <div className="flex items-center gap-1">
-            <div className="w-2 h-2 rounded-full bg-sky-500" />
+            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: '#CEBEB7' }} />
           <span>Appointment</span>
         </div>
         <div className="flex items-center gap-1">
-            <div className="w-2 h-2 rounded-full bg-red-500" />
+            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: '#6C5C4D' }} />
           <span>Milestone</span>
         </div>
       </div>
@@ -517,12 +548,14 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg max-w-[95vw] px-4 py-4">
           {selectedDay && (
             <>
               <DialogHeader>
-                <DialogTitle>{formatDisplayDate(selectedDay.date)}</DialogTitle>
-                <DialogDescription>
+                <DialogTitle className="text-base sm:text-lg leading-tight break-words">
+                  {formatDisplayDate(selectedDay.date)}
+                </DialogTitle>
+                <DialogDescription className="text-sm sm:text-base leading-snug break-words">
                   {selectedDay.cycleDay
                     ? `Cycle Day ${selectedDay.cycleDay}`
                     : activeCycle
@@ -534,7 +567,7 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
               {renderSummaryContent()}
 
               <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground sm:text-left">
+                <p className="text-xs text-muted-foreground sm:text-left text-center leading-snug break-words">
                   Need to adjust or add notes for this date?
                 </p>
                 <Link

@@ -13,6 +13,7 @@ import {
   reviewHelpfulnessVotes,
   forumPosts,
   forumComments,
+  forumPostReactions,
   chatMessages,
   directMessages,
   events,
@@ -48,6 +49,8 @@ import {
   type InsertForumPost,
   type ForumComment,
   type InsertForumComment,
+  type ForumPostReaction,
+  type InsertForumPostReaction,
   type ChatMessage,
   type InsertChatMessage,
   type DirectMessage,
@@ -61,6 +64,7 @@ import {
 import { cycleStageTemplates } from "@shared/schema";
 import { db, ensureDbInitialized } from "./db";
 import { eq, desc, asc, and, avg, count, sql, like, ilike, or, inArray } from "drizzle-orm";
+import { innerJoin } from "drizzle-orm";
 import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
 import { MEDICATION_INFO_SEED } from "./medicationInfoData";
 import { EDUCATIONAL_CONTENT_SEED } from "./educationalContentData";
@@ -129,6 +133,7 @@ export interface IStorage {
 
   // Test results
   getCycleTestResults(cycleId: string): Promise<TestResult[]>;
+  getTestResultById(id: string): Promise<TestResult | undefined>;
   createTestResult(result: InsertTestResult): Promise<TestResult>;
   updateTestResult(id: string, data: Partial<TestResult>): Promise<TestResult>;
 
@@ -157,7 +162,7 @@ export interface IStorage {
   deleteDoctorReview(id: string): Promise<void>;
 
   // Forum operations
-  getForumPosts(category?: string, limit?: number): Promise<(ForumPost & { user: User; commentCount: number })[]>;
+  getForumPosts(category?: string, limit?: number, userId?: string): Promise<(ForumPost & { user: User; commentCount: number; reactions?: Record<string, number>; userReaction?: string })[]>;
   getForumPost(id: string): Promise<(ForumPost & { user: User }) | undefined>;
   createForumPost(post: InsertForumPost): Promise<ForumPost>;
   deleteForumPost(id: string, userId: string): Promise<void>;
@@ -658,16 +663,14 @@ export class DatabaseStorage implements IStorage {
       .limit(1);
 
     const existingCount = existing ? Number(existing.count) : 0;
-    if (existingCount > 0) {
-      console.log(`[Storage] Medication info already seeded (${existingCount} records)`);
-      return;
-    }
+    const isFirstSeed = existingCount === 0;
 
-    console.log("[Storage] Seeding medication info...");
-    console.log(`[Storage] Attempting to seed ${MEDICATION_INFO_SEED.length} medication records`);
+    console.log("[Storage] Seeding/updating medication info...");
+    console.log(`[Storage] Attempting to process ${MEDICATION_INFO_SEED.length} medication records`);
     try {
-      // Insert medications one by one to handle any errors gracefully
+      // Insert or update medications one by one to handle any errors gracefully
       let inserted = 0;
+      let updated = 0;
       let skipped = 0;
       for (const med of MEDICATION_INFO_SEED) {
         try {
@@ -679,7 +682,17 @@ export class DatabaseStorage implements IStorage {
             .limit(1);
           
           if (existing) {
-            skipped++;
+            // Update if videoLink is empty or missing and seed data has a videoLink
+            if ((!existing.videoLink || existing.videoLink.trim() === "") && med.videoLink && med.videoLink.trim() !== "") {
+              await database
+                .update(medicationInfo)
+                .set({ videoLink: med.videoLink, updatedAt: sql`now()` })
+                .where(eq(medicationInfo.id, med.id));
+              updated++;
+              console.log(`[Storage] Updated video link for ${med.name}`);
+            } else {
+              skipped++;
+            }
             continue;
           }
           
@@ -691,11 +704,11 @@ export class DatabaseStorage implements IStorage {
             skipped++;
             console.log(`[Storage] Medication ${med.name} already exists, skipping`);
           } else {
-            console.error(`[Storage] Error inserting ${med.name}:`, err);
+            console.error(`[Storage] Error processing ${med.name}:`, err);
           }
         }
       }
-      console.log(`[Storage] Seeding complete: ${inserted} inserted, ${skipped} skipped, ${MEDICATION_INFO_SEED.length} total`);
+      console.log(`[Storage] Seeding/update complete: ${inserted} inserted, ${updated} updated, ${skipped} skipped, ${MEDICATION_INFO_SEED.length} total`);
     } catch (error: any) {
       console.error("[Storage] Error seeding medication info:", error);
       console.error("[Storage] Error details:", JSON.stringify(error, null, 2));
@@ -819,6 +832,15 @@ export class DatabaseStorage implements IStorage {
     return newResult;
   }
 
+  async getTestResultById(id: string): Promise<TestResult | undefined> {
+    const [result] = await db
+      .select()
+      .from(testResults)
+      .where(eq(testResults.id, id))
+      .limit(1);
+    return result;
+  }
+
   async updateTestResult(id: string, data: Partial<TestResult>): Promise<TestResult> {
     const [result] = await db
       .update(testResults)
@@ -838,28 +860,32 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserUpcomingAppointments(userId: string): Promise<Appointment[]> {
-    const userCycles = await db
-      .select({ id: cycles.id })
-      .from(cycles)
-      .where(eq(cycles.userId, userId));
-    
-    const cycleIds = userCycles.map((cycle: { id: string }) => cycle.id);
-    
-    // Get appointments from appointments table (only if user has cycles)
-    let regularAppointments: Appointment[] = [];
-    if (cycleIds.length > 0) {
-      regularAppointments = await db
-        .select()
-        .from(appointments)
-        .where(
-          and(
-            inArray(appointments.cycleId, cycleIds),
-            sql`${appointments.date} >= NOW()`,
-            eq(appointments.completed, false)
-          )
+    // Use JOIN to ensure appointments only belong to user's cycles (security)
+    // This prevents any possibility of returning appointments from other users' cycles
+    const regularAppointments = await db
+      .select({
+        id: appointments.id,
+        cycleId: appointments.cycleId,
+        type: appointments.type,
+        title: appointments.title,
+        date: appointments.date,
+        location: appointments.location,
+        doctorName: appointments.doctorName,
+        notes: appointments.notes,
+        completed: appointments.completed,
+        createdAt: appointments.createdAt,
+      })
+      .from(appointments)
+      .innerJoin(cycles, eq(appointments.cycleId, cycles.id))
+      .where(
+        and(
+          eq(cycles.userId, userId), // CRITICAL: Ensure cycle belongs to user
+          eq(cycles.status, "active"), // Only show appointments from active cycles
+          sql`${appointments.date} >= NOW()`,
+          eq(appointments.completed, false)
         )
-        .orderBy(appointments.date);
-    }
+      )
+      .orderBy(appointments.date);
 
     // NOTE: doctor_visit events created through the UI also create appointments
     // in the appointments table automatically, so we don't need to convert events to appointments.
@@ -1305,14 +1331,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Forum operations
-  async getForumPosts(category?: string, limit = 20): Promise<(ForumPost & { user: User; commentCount: number })[]> {
+  async getForumPosts(category?: string, limit = 20, userId?: string): Promise<(ForumPost & { user: User; commentCount: number; reactions?: Record<string, number>; userReaction?: string })[]> {
     const conditions = category ? [eq(forumPosts.category, category)] : [];
     
     const posts = await db
       .select({
         post: forumPosts,
         user: users,
-        commentCount: sql<number>`CAST(COUNT(${forumComments.id}) AS INTEGER)`,
+        commentCount: sql<number>`CAST(COUNT(DISTINCT ${forumComments.id}) AS INTEGER)`,
       })
       .from(forumPosts)
       .leftJoin(users, eq(forumPosts.userId, users.id))
@@ -1322,10 +1348,37 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(forumPosts.createdAt))
       .limit(limit);
 
+    // Get reactions for all posts
+    const postIds = posts.map((row: any) => row.post.id);
+    const allReactions = postIds.length > 0 ? await db
+      .select()
+      .from(forumPostReactions)
+      .where(inArray(forumPostReactions.postId, postIds)) : [];
+
+    // Aggregate reactions by post and type
+    const reactionsByPost = new Map<string, Record<string, number>>();
+    const userReactionsByPost = new Map<string, string>();
+    
+    for (const reaction of allReactions) {
+      // Aggregate counts
+      if (!reactionsByPost.has(reaction.postId)) {
+        reactionsByPost.set(reaction.postId, {});
+      }
+      const counts = reactionsByPost.get(reaction.postId)!;
+      counts[reaction.reaction] = (counts[reaction.reaction] || 0) + 1;
+      
+      // Track user's reaction
+      if (userId && reaction.userId === userId) {
+        userReactionsByPost.set(reaction.postId, reaction.reaction);
+      }
+    }
+
     return posts.map((row: { post: ForumPost; user: User | null; commentCount: number }) => ({
       ...row.post,
       user: row.user!,
       commentCount: row.commentCount,
+      reactions: reactionsByPost.get(row.post.id) || {},
+      userReaction: userId ? userReactionsByPost.get(row.post.id) : undefined,
     }));
   }
 
@@ -1396,12 +1449,27 @@ export class DatabaseStorage implements IStorage {
   }
 
   async reactToForumPost(postId: string, userId: string, reaction: string): Promise<void> {
-    // For now, just increment the likes count for any reaction
-    // In a full implementation, you would store the specific reaction type and user
-    await db
-      .update(forumPosts)
-      .set({ likes: sql`${forumPosts.likes} + 1`, updatedAt: new Date() })
-      .where(eq(forumPosts.id, postId));
+    // Check if user already has a reaction for this post
+    const existingReaction = await db
+      .select()
+      .from(forumPostReactions)
+      .where(and(eq(forumPostReactions.postId, postId), eq(forumPostReactions.userId, userId)))
+      .limit(1);
+
+    if (existingReaction.length > 0) {
+      // Update existing reaction
+      await db
+        .update(forumPostReactions)
+        .set({ reaction, updatedAt: new Date() })
+        .where(and(eq(forumPostReactions.postId, postId), eq(forumPostReactions.userId, userId)));
+    } else {
+      // Insert new reaction
+      await db.insert(forumPostReactions).values({
+        postId,
+        userId,
+        reaction,
+      });
+    }
   }
 
   // Direct messaging operations
