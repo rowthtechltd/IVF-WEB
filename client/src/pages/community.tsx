@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { useAuth } from "@/hooks/useAuth";
 import { useLocation, Link } from "wouter";
+import React from "react";
 import type { ForumPost, ForumComment, User, Cycle } from "@shared/schema";
 import { detectCurrentPhase, type CyclePhase, calculateCycleDay } from "@/lib/cycleUtils";
 import { getRelevantArticles, formatReadingTime, getCategoryIcon, formatCategory, type EducationArticleData } from "@/lib/educationUtils";
@@ -57,6 +58,7 @@ export default function Community() {
   const [replyText, setReplyText] = useState("");
   const [articleSearchQuery, setArticleSearchQuery] = useState("");
   const [, setLocation] = useLocation();
+  const commentsContainerRef = React.useRef<HTMLDivElement | null>(null);
   
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -71,6 +73,16 @@ export default function Community() {
   const { data: forumPosts = [], isLoading } = useQuery<ForumPostWithUser[]>({
     queryKey: ["/api/forum/posts"],
   });
+
+  // Show newest discussions first
+  const sortedPosts = React.useMemo(
+    () =>
+      [...forumPosts].sort(
+        (a, b) =>
+          new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      ),
+    [forumPosts],
+  );
 
   // Get active cycle and milestones for helpful resources
   const { data: activeCycle } = useQuery<Cycle>({
@@ -221,10 +233,28 @@ export default function Community() {
   });
 
   // Fetch comments for the post being replied to
-  const { data: comments = [] } = useQuery<ForumCommentWithUser[]>({
-    queryKey: ["/api/forum/posts", replyingToPostId, "/comments"],
+  const { data: comments = [], isLoading: commentsLoading } = useQuery<ForumCommentWithUser[]>({
+    queryKey: replyingToPostId ? [`/api/forum/posts/${replyingToPostId}/comments`] : [],
     enabled: !!replyingToPostId,
+    staleTime: 0,
   });
+
+  // Sort comments newest first for the open thread
+  const sortedComments = React.useMemo(
+    () =>
+      [...comments].sort(
+        (a, b) =>
+          new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      ),
+    [comments],
+  );
+
+  // Always keep newest (top) visible after load/post
+  React.useEffect(() => {
+    if (commentsContainerRef.current) {
+      commentsContainerRef.current.scrollTop = 0;
+    }
+  }, [sortedComments.length, replyingToPostId]);
 
   // Create comment mutation
   const createCommentMutation = useMutation({
@@ -233,7 +263,9 @@ export default function Community() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/forum/posts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/forum/posts", replyingToPostId, "/comments"] });
+      if (replyingToPostId) {
+        queryClient.invalidateQueries({ queryKey: [`/api/forum/posts/${replyingToPostId}/comments`] });
+      }
       setReplyText("");
       toast({
         title: "Reply posted",
@@ -469,14 +501,14 @@ export default function Community() {
                 <div className="flex justify-center py-8">
                   <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
                 </div>
-              ) : forumPosts.length === 0 ? (
+              ) : sortedPosts.length === 0 ? (
                 <Card className="rounded-2xl p-6 shadow-sm text-center">
                   <p className="text-muted-foreground" data-testid="no-posts-message">
                     No posts yet. Be the first to start a discussion!
                   </p>
                 </Card>
               ) : (
-                forumPosts.map((post) => (
+                sortedPosts.map((post) => (
                   <Card key={post.id} className="rounded-2xl p-6 shadow-sm" data-testid={`post-${post.id}`}>
                     <div className="flex items-start space-x-3 mb-3">
                       <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
@@ -664,9 +696,17 @@ export default function Community() {
                     {replyingToPostId === post.id && (
                       <div className="mt-4 pt-4 border-t border-border">
                         {/* Display existing comments */}
-                        {comments.length > 0 && (
-                          <div className="space-y-3 mb-4">
-                            {comments.map((comment) => (
+                        {commentsLoading && (
+                          <div className="text-sm text-muted-foreground">Loading comments...</div>
+                        )}
+                        {!commentsLoading && sortedComments.length > 0 && (
+                          <div
+                            ref={commentsContainerRef}
+                            className={`space-y-3 mb-4 ${
+                              sortedComments.length > 5 ? "max-h-80 overflow-y-auto pr-1" : ""
+                            }`}
+                          >
+                            {sortedComments.map((comment) => (
                               <div key={comment.id} className="flex items-start gap-3 p-3 bg-muted/30 rounded-lg">
                                 <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center flex-shrink-0">
                                   <span className="text-xs text-primary font-semibold">
@@ -686,6 +726,11 @@ export default function Community() {
                                 </div>
                               </div>
                             ))}
+                          </div>
+                        )}
+                        {!commentsLoading && comments.length === 0 && (
+                          <div className="text-sm text-muted-foreground mb-3">
+                            No comments yet. Start the conversation below.
                           </div>
                         )}
                         
