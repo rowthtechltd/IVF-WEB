@@ -2502,7 +2502,7 @@ export default function Tracking() {
                   </Card>
 
                   {/* Clinic & Doctor Info */}
-                  <div className="grid grid-cols-2 gap-4 mb-4">
+                  <div className="grid grid-cols-2 gap-4 mb-4 px-3 py-2">
                     {activeCycle.clinic && (
                       <div className="flex items-center space-x-2">
                         <MapPin className="text-muted-foreground" size={16} />
