@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon, Bell, Lightbulb, Stethoscope, Activity, Plus, BookOpen, Clock, ArrowRight, ClipboardList, ExternalLink } from "lucide-react";
+import { Calendar as CalendarIcon, Lightbulb, Stethoscope, Activity, BookOpen, ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import type { Cycle, Appointment } from "@shared/schema";
+import type { Cycle } from "@shared/schema";
 import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay } from "@/lib/cycleUtils";
 import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
@@ -50,9 +50,6 @@ export default function Home() {
     };
   }, [location, activeCycle]); // Also depend on activeCycle to ensure calendar is rendered
 
-  const { data: upcomingAppointments = [] } = useQuery<Appointment[]>({
-    queryKey: ["/api/appointments/upcoming"],
-  });
 
   const { data: rawMilestones } = useQuery<any[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "/milestones"] : [],
@@ -353,50 +350,6 @@ export default function Home() {
     };
   };
 
-  const getAppointmentCountdown = (date: string | Date) => {
-    const now = new Date();
-    const target = new Date(date);
-    const diffMs = target.getTime() - now.getTime();
-    const diffMinutes = Math.round(diffMs / (1000 * 60));
-    const diffHours = Math.round(diffMs / (1000 * 60 * 60));
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffMinutes < -60) {
-      return { label: "Completed", urgency: "muted" as const };
-    }
-    if (diffMinutes <= 0) {
-      return { label: "Happening now", urgency: "critical" as const };
-    }
-    if (diffHours < 1) {
-      return { label: `In ${diffMinutes} mins`, urgency: "critical" as const };
-    }
-    if (diffHours < 24) {
-      return { label: `In ${diffHours} hrs`, urgency: "high" as const };
-    }
-    if (diffDays === 1) {
-      return { label: "Tomorrow", urgency: "medium" as const };
-    }
-    if (diffDays < 7) {
-      return { label: `In ${diffDays} days`, urgency: "low" as const };
-    }
-    return { label: `In ${Math.round(diffDays / 7)} weeks`, urgency: "low" as const };
-  };
-
-  const getUrgencyStyles = (urgency: "critical" | "high" | "medium" | "low" | "muted") => {
-    switch (urgency) {
-      case "critical":
-        return "bg-red-100 text-red-700 border-red-200";
-      case "high":
-        return "bg-amber-100 text-amber-700 border-amber-200";
-      case "medium":
-        return "bg-yellow-50 text-yellow-700 border-yellow-100";
-      case "low":
-        return "bg-emerald-50 text-emerald-700 border-emerald-100";
-      default:
-        return "bg-muted text-muted-foreground border-border";
-    }
-  };
-
   return (
     <div className="min-h-screen bg-background pb-20">
       {/* Header with Greeting Box */}
@@ -689,96 +642,6 @@ export default function Home() {
             })()}
           </Card>
         )}
-
-        {/* Next Appointments */}
-        <Card className="rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <Bell className="text-muted-foreground" size={22} />
-              <div>
-                <h3 className="font-semibold text-card-foreground leading-tight" data-testid="appointments-title">
-                  Next Appointments
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  We'll surface the most urgent visits for your care team.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link href="/doctors">
-                <Button variant="outline" size="sm" className="text-xs">
-                  <Plus size={12} className="mr-1" />
-                  New
-                </Button>
-              </Link>
-              <Link href="/doctors">
-                <Button variant="ghost" size="sm" className="text-xs">
-                  View all
-                </Button>
-              </Link>
-            </div>
-          </div>
-          
-          {upcomingAppointments.length > 0 ? (
-            <div className="space-y-3">
-              {upcomingAppointments.slice(0, 3).map((appointment, index) => {
-                const countdown = getAppointmentCountdown(appointment.date);
-                return (
-                  <Link
-                    key={appointment.id}
-                    href={`/tracking?tab=events&appointmentId=${appointment.id}`}
-                    className="block"
-                  >
-                    <div className="flex items-center justify-between px-3 py-3 rounded-xl border border-border hover:bg-muted/40 transition-colors">
-                      <div className="flex-1">
-                    <p className="font-medium text-card-foreground" data-testid={`appointment-title-${index}`}>
-                      {appointment.title}
-                    </p>
-                    <p className="text-sm text-muted-foreground" data-testid={`appointment-location-${index}`}>
-                          {appointment.location || "Clinic"}
-                    </p>
-                        <span
-                          className={`mt-2 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-full border ${getUrgencyStyles(countdown.urgency)}`}
-                          data-testid={`appointment-countdown-${index}`}
-                        >
-                          <Clock className="h-3 w-3" />
-                          {countdown.label}
-                        </span>
-                  </div>
-                      <div className="text-right ml-4">
-                    <p className="text-sm font-medium text-card-foreground" data-testid={`appointment-date-${index}`}>
-                      {new Date(appointment.date).toLocaleDateString('en-AU', { 
-                        month: 'short', 
-                        day: 'numeric' 
-                      })}
-                    </p>
-                    <p className="text-xs text-muted-foreground" data-testid={`appointment-time-${index}`}>
-                      {new Date(appointment.date).toLocaleTimeString('en-AU', { 
-                        hour: '2-digit', 
-                        minute: '2-digit' 
-                      })}
-                    </p>
-                        <ExternalLink className="h-4 w-4 text-muted-foreground inline-block mt-2" />
-                  </div>
-                </div>
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-center py-6">
-              <p className="text-sm text-muted-foreground mb-3" data-testid="no-appointments">
-                No upcoming appointments scheduled.
-              </p>
-              <Link href="/doctors">
-                <Button size="sm" variant="outline">
-                  <Plus size={14} className="mr-2" />
-                  Schedule appointment
-                </Button>
-              </Link>
-            </div>
-          )}
-        </Card>
 
         {/* Calendar */}
         <div id="cycle-calendar" ref={calendarRef}>

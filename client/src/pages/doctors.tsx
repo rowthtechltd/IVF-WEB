@@ -41,6 +41,7 @@ export default function Doctors() {
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
   const [mapCenter, setMapCenter] = useState<Coordinates>(center);
   const [mapZoom, setMapZoom] = useState(12);
+  const [mapLoadTimeout, setMapLoadTimeout] = useState(false);
   const [activeFilters, setActiveFilters] = useState({
     bulkBilling: false,
     telehealth: false,
@@ -98,6 +99,18 @@ export default function Doctors() {
     googleMapsApiKey: googleMapsApiKey,
     libraries: ['maps', 'places'], // Include both maps and places libraries
   });
+
+  // Set timeout for map loading (10 seconds)
+  useEffect(() => {
+    if (googleMapsApiKey && viewMode === "map" && !isLoaded && !loadError) {
+      const timer = setTimeout(() => {
+        setMapLoadTimeout(true);
+      }, 10000);
+      return () => clearTimeout(timer);
+    } else {
+      setMapLoadTimeout(false);
+    }
+  }, [googleMapsApiKey, viewMode, isLoaded, loadError]);
 
   const onLoad = useCallback(function callback(map: google.maps.Map) {
     // Optional: Store map reference if needed
@@ -284,14 +297,25 @@ export default function Doctors() {
 
   // Update map center when doctors change
   useEffect(() => {
-    if (doctorsWithDistance.length > 0 && viewMode === "map") {
+    if (viewMode === "map") {
       const coords = doctorsWithDistance
         .map((d) => d.coordinates)
         .filter((c): c is Coordinates => c !== null);
       if (coords.length > 0) {
         const newCenter = calculateCenter(coords);
         setMapCenter(newCenter);
-        setMapZoom(coords.length === 1 ? 14 : 12);
+        // Adjust zoom based on number of markers and their spread
+        if (coords.length === 1) {
+          setMapZoom(14);
+        } else if (coords.length <= 5) {
+          setMapZoom(12);
+        } else {
+          setMapZoom(11);
+        }
+      } else if (doctorsWithDistance.length === 0) {
+        // Reset to default center when no doctors
+        setMapCenter(center);
+        setMapZoom(12);
       }
     }
   }, [doctorsWithDistance, viewMode]);
@@ -643,90 +667,85 @@ export default function Doctors() {
         </Card>
       </div>
 
-      {/* Google Map - Show based on view mode */}
-      {viewMode === "map" && doctorsWithDistance.length > 0 && (
-        <div className="px-6 mb-4">
-          <Card className="rounded-xl overflow-hidden border-2 border-gray-200">
-            {!googleMapsApiKey ? (
-              <div className="h-[400px] bg-gray-100 flex flex-col items-center justify-center p-6">
+      {/* Map view using per-doctor iframes (no API key needed) */}
+      {viewMode === "map" && (
+        <div className="px-6 mb-4 space-y-3">
+          {doctorsWithDistance.length === 0 ? (
+            <Card className="rounded-xl overflow-hidden border-2 border-gray-200">
+              <div className="h-[260px] bg-gray-100 flex flex-col items-center justify-center p-6">
                 <MapPin className="text-gray-400 mb-3" size={40} />
-                <p className="text-sm font-medium text-gray-700 mb-2">Google Maps API Key Required</p>
+                <p className="text-sm font-medium text-gray-700 mb-2">No doctors to display</p>
                 <p className="text-xs text-gray-500 text-center max-w-md">
-                  To view the map, please configure VITE_GOOGLE_MAPS_API_KEY in your environment variables.
-                  The list view is still available below.
+                  Try adjusting your search or filters to see doctors on the map.
                 </p>
               </div>
-            ) : loadError ? (
-              <div className="h-[400px] bg-gray-100 flex flex-col items-center justify-center p-6">
-                <AlertCircle className="text-red-400 mb-3" size={40} />
-                <p className="text-sm font-medium text-gray-700 mb-2">Map Loading Error</p>
-                <p className="text-xs text-gray-500 text-center max-w-md">
-                  {loadError.message || "Failed to load Google Maps. Please check your API key configuration."}
-                </p>
-              </div>
-            ) : isLoaded ? (
-              <GoogleMap
-                mapContainerStyle={{ ...containerStyle, height: '400px' }}
-                center={mapCenter}
-                zoom={mapZoom}
-                onLoad={onLoad}
-                onUnmount={onUnmount}
-                options={{
-                  disableDefaultUI: false,
-                  zoomControl: true,
-                  mapTypeControl: false,
-                  streetViewControl: false,
-                  fullscreenControl: true,
-                }}
-              >
-                {doctorsWithDistance.map((doctor) => (
-                  <Marker
-                    key={doctor.id}
-                    position={getDoctorCoordinates(doctor)}
-                    onClick={() => setSelectedDoctor(doctor)}
-                    title={doctor.name}
-                  />
-                ))}
-                
-                {selectedDoctor && (
-                  <InfoWindow
-                    position={getDoctorCoordinates(selectedDoctor)}
-                    onCloseClick={() => setSelectedDoctor(null)}
-                  >
-                    <div className="p-2 max-w-xs">
-                      <h3 className="font-semibold text-black text-sm mb-1">{selectedDoctor.name}</h3>
-                      <p className="text-xs text-gray-600 mb-1">{selectedDoctor.specialty}</p>
-                      <p className="text-xs text-gray-600 mb-2">{selectedDoctor.location}</p>
-                      {selectedDoctor.distance !== null && selectedDoctor.distance !== undefined && (
-                        <p className="text-xs font-medium text-primary mb-2">
-                          {formatDistance(selectedDoctor.distance)}
+            </Card>
+          ) : (
+            doctorsWithDistance.map((doctor) => {
+              const addr = doctor.address || doctor.location || "";
+              const query = addr ? encodeURIComponent(addr) : "-33.8688,151.2093";
+              const mapUrl = `https://maps.google.com/maps?q=${query}&z=13&output=embed`;
+              const searchUrl = addr
+                ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`
+                : `https://www.google.com/maps`;
+
+              return (
+                <Card
+                  key={doctor.id}
+                  className="rounded-xl overflow-hidden border-2 border-gray-200 shadow-sm"
+                >
+                  <div className="flex flex-col">
+                    {/* Header: name & location */}
+                    <div className="p-4 pb-3 space-y-1">
+                      <h3 className="text-base font-semibold text-foreground">{doctor.name}</h3>
+                      {doctor.specialty && (
+                        <p className="text-sm text-muted-foreground">{doctor.specialty}</p>
+                      )}
+                      {addr && (
+                        <p className="text-sm text-gray-700 flex items-start gap-2">
+                          <MapPin className="w-4 h-4 mt-[2px] text-gray-500" />
+                          <span className="break-words">{addr}</span>
                         </p>
                       )}
+                    </div>
+
+                    {/* Map */}
+                    <div className="relative h-[230px] min-h-[230px] bg-gray-50">
+                      <iframe
+                        src={mapUrl}
+                        className="absolute inset-0 w-full h-full"
+                        style={{ border: 0 }}
+                        allowFullScreen
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                        title={`Map showing location of ${doctor.name}`}
+                      />
+                    </div>
+
+                    {/* Actions */}
+                    <div className="p-4 pt-3 flex flex-col sm:flex-row gap-2 border-t border-gray-100">
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          const url = getDirectionsUrl(getDoctorCoordinates(selectedDoctor), userLocation || undefined);
-                          window.open(url, '_blank', 'noopener,noreferrer');
-                        }}
-                        className="w-full text-xs"
+                        className="flex-1"
+                        onClick={() => navigate(`/doctors/${doctor.id}`)}
                       >
-                        <Navigation size={12} className="mr-1" />
-                        Get Directions
+                        View Profile
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => window.open(searchUrl, "_blank", "noopener,noreferrer")}
+                      >
+                        Directions
                       </Button>
                     </div>
-                  </InfoWindow>
-                )}
-              </GoogleMap>
-            ) : (
-              <div className="h-[400px] bg-gray-100 flex items-center justify-center">
-                <div className="text-center">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-3"></div>
-                  <p className="text-sm text-gray-500">Loading map...</p>
-                </div>
-              </div>
-            )}
-          </Card>
+                  </div>
+                </Card>
+              );
+            })
+          )}
         </div>
       )}
       
