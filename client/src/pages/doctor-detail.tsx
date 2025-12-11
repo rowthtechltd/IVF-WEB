@@ -95,10 +95,9 @@ export default function DoctorDetail() {
       ? `${doctor.address}, ${doctor.location || ''}`.trim().replace(/,\s*$/, '')
       : doctor.location || '';
     if (!address) return null;
-    // Use embed format that works without API key
-    // Format: https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d... (complex)
-    // Simpler format that should work:
-    return `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed&hl=en&z=14`;
+    // Use Google Maps embed format that works without API key
+    // This format properly embeds the map using the standard Google Maps embed URL
+    return `https://maps.google.com/maps?q=${encodeURIComponent(address)}&t=&z=14&ie=UTF8&iwloc=&output=embed`;
   };
 
   // Get current user ID
@@ -892,10 +891,10 @@ export default function DoctorDetail() {
         return (
         <div className="px-6 mb-6">
           <Card className="rounded-2xl overflow-hidden border-2 border-gray-200">
-              <div className="relative h-[320px]">
+              <div className="relative w-full h-[320px] min-h-[320px]">
                 <iframe
                   src={mapUrl}
-                  className="w-full h-full block"
+                  className="absolute inset-0 w-full h-full"
                   style={{ border: 0 }}
                   allowFullScreen
                   loading="lazy"
@@ -907,9 +906,8 @@ export default function DoctorDetail() {
                   href={searchUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="absolute bottom-3 right-3 bg-white hover:bg-gray-50 px-3 py-2 rounded-lg shadow-md text-sm text-primary hover:underline flex items-center gap-2 transition-colors"
-                  style={{ zIndex: 10 }}
-            >
+                  className="absolute bottom-3 right-3 bg-white hover:bg-gray-50 px-3 py-2 rounded-lg shadow-md text-sm text-primary hover:underline flex items-center gap-2 transition-colors z-10"
+                >
                   <MapPin className="w-4 h-4" />
                   Open in Google Maps
                 </a>
