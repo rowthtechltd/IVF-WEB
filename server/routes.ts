@@ -217,7 +217,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const userId = req.user.id;
       const user = await storage.getUser(userId);
       
-      // Fetch user metadata from Supabase to get phone number
+      // Fetch user metadata from Supabase to get phone number and notification preferences
       const supabaseAdmin = getSupabaseAdminClient();
       const { data: { user: supabaseUser }, error: supabaseError } = await supabaseAdmin.auth.admin.getUserById(userId);
       
@@ -226,10 +226,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Continue with DB user if Supabase fetch fails
       }
       
-      // Include phone from user_metadata if it exists
+      // Include phone and notification preferences from user_metadata if they exist
       const responseUser: any = { ...user };
       if (supabaseUser?.user_metadata?.phone !== undefined) {
         responseUser.phone = supabaseUser.user_metadata.phone;
+      }
+      
+      // Include notification preferences from user_metadata
+      const notificationFields = ['emailNotifications', 'pushNotifications', 'medicationReminders', 'appointmentReminders'];
+      for (const field of notificationFields) {
+        if (supabaseUser?.user_metadata?.[field] !== undefined) {
+          responseUser[field] = supabaseUser.user_metadata[field];
+        }
+      }
+      // Include timezone from user_metadata
+      if (supabaseUser?.user_metadata?.timezone !== undefined) {
+        responseUser.timezone = supabaseUser.user_metadata.timezone;
       }
       
       res.json(responseUser);
@@ -274,6 +286,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Merge existing metadata with new updates
       const existingMetadata = currentUser?.user?.user_metadata || {};
       
+      // Define notification fields array once for reuse
+      const notificationFields = ['emailNotifications', 'pushNotifications', 'medicationReminders', 'appointmentReminders'];
+      
       if (sanitizedData.firstName !== undefined) {
         updateMetadata.firstName = sanitizedData.firstName;
       } else if (existingMetadata.firstName !== undefined) {
@@ -305,6 +320,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updateMetadata.phone = existingMetadata.phone;
       }
 
+      // Store notification preferences in user_metadata
+      console.log("[PATCH /api/auth/user] Processing notification preferences from updateData:", {
+        emailNotifications: updateData.emailNotifications,
+        pushNotifications: updateData.pushNotifications,
+        medicationReminders: updateData.medicationReminders,
+        appointmentReminders: updateData.appointmentReminders,
+      });
+      for (const field of notificationFields) {
+        if (updateData[field] !== undefined) {
+          updateMetadata[field] = Boolean(updateData[field]);
+          console.log(`[PATCH /api/auth/user] Setting ${field} to:`, updateMetadata[field]);
+        } else if (existingMetadata[field] !== undefined) {
+          updateMetadata[field] = existingMetadata[field];
+          console.log(`[PATCH /api/auth/user] Preserving existing ${field}:`, updateMetadata[field]);
+        }
+      }
+
+      // Store timezone in user_metadata if provided
+      if (updateData.timezone !== undefined) {
+        updateMetadata.timezone = String(updateData.timezone);
+        console.log("[PATCH /api/auth/user] Setting timezone to:", updateMetadata.timezone);
+      } else if (existingMetadata.timezone !== undefined) {
+        updateMetadata.timezone = existingMetadata.timezone;
+        console.log("[PATCH /api/auth/user] Preserving existing timezone:", updateMetadata.timezone);
+      }
+
+      console.log("[PATCH /api/auth/user] Final updateMetadata:", JSON.stringify(updateMetadata));
+
       // Update Supabase user metadata and email using admin API
       const { data: authUpdateData, error: authUpdateError } = await supabaseAdmin.auth.admin.updateUserById(
         userId,
@@ -322,11 +365,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Fetch the updated user from database to ensure we return the latest data
       const finalUser = await storage.getUser(userId);
       
-      // Return updated user with phone from auth metadata
+      // Return updated user with phone and notification preferences from auth metadata
       const responseUser: any = { ...finalUser };
       // Get phone from the updated auth metadata
       if (authUpdateData?.user?.user_metadata?.phone !== undefined) {
         (responseUser as any).phone = authUpdateData.user.user_metadata.phone;
+      }
+      // Get notification preferences from the updated auth metadata
+      for (const field of notificationFields) {
+        if (authUpdateData?.user?.user_metadata?.[field] !== undefined) {
+          (responseUser as any)[field] = authUpdateData.user.user_metadata[field];
+        }
+      }
+      // Get timezone from the updated auth metadata
+      if (authUpdateData?.user?.user_metadata?.timezone !== undefined) {
+        (responseUser as any).timezone = authUpdateData.user.user_metadata.timezone;
       }
       
       console.log("[PATCH /api/auth/user] Returning updated user:", JSON.stringify(responseUser));

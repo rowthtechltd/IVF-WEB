@@ -167,7 +167,7 @@ export default function CycleCalendar({ activeCycle }: CycleCalendarProps) {
     const start = startOfDay(new Date(activeCycle.startDate));
     const target = startOfDay(date);
     
-    // Don't calculate cycle day for dates before cycle start
+    // Don't calculate cycle day for dates before cycle start (this causes Day 0 issue)
     if (target < start) return null;
 
     const diff =

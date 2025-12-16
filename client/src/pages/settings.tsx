@@ -40,6 +40,13 @@ export default function Settings() {
       setLastName((user as any)?.lastName || "");
       setEmail((user as any)?.email || "");
       setPhone((user as any)?.phone || "");
+      // Load notification preferences from user metadata (default to true if not set)
+      setEmailNotifications((user as any)?.emailNotifications !== undefined ? (user as any).emailNotifications : true);
+      setPushNotifications((user as any)?.pushNotifications !== undefined ? (user as any).pushNotifications : true);
+      setMedicationReminders((user as any)?.medicationReminders !== undefined ? (user as any).medicationReminders : true);
+      setAppointmentReminders((user as any)?.appointmentReminders !== undefined ? (user as any).appointmentReminders : true);
+      // Load timezone from user metadata (default to Australia/Sydney if not set)
+      setTimezone((user as any)?.timezone || "Australia/Sydney");
     }
   }, [user]);
 
@@ -103,6 +110,94 @@ export default function Settings() {
       });
     },
   });
+
+  // Save notification preferences mutation
+  const saveNotificationPreferencesMutation = useMutation({
+    mutationFn: async (preferences: {
+      emailNotifications: boolean;
+      pushNotifications: boolean;
+      medicationReminders: boolean;
+      appointmentReminders: boolean;
+    }) => {
+      console.log("[Settings] Saving notification preferences:", preferences);
+      const response = await apiRequest("PATCH", "/api/auth/user", preferences);
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+        throw new Error(errorData.message || "Failed to save preferences");
+      }
+      const result = await response.json();
+      console.log("[Settings] Save response:", result);
+      return result;
+    },
+    onSuccess: async (updatedUser) => {
+      console.log("[Settings] Notification preferences saved successfully:", updatedUser);
+      // Update the query cache with the new user data
+      queryClient.setQueryData(["/api/auth/user"], updatedUser);
+      // Also invalidate to refetch from server to ensure we have the latest
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+      toast({
+        title: "Preferences saved",
+        description: "Your notification preferences have been saved successfully.",
+      });
+    },
+    onError: (error: any) => {
+      console.error("[Settings] Error saving notification preferences:", error);
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to save notification preferences. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Handle saving notification preferences
+  const handleSaveNotificationPreferences = () => {
+    saveNotificationPreferencesMutation.mutate({
+      emailNotifications,
+      pushNotifications,
+      medicationReminders,
+      appointmentReminders,
+    });
+  };
+
+  // Save timezone mutation
+  const saveTimezoneMutation = useMutation({
+    mutationFn: async (timezoneValue: string) => {
+      console.log("[Settings] Saving timezone:", timezoneValue);
+      const response = await apiRequest("PATCH", "/api/auth/user", { timezone: timezoneValue });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+        throw new Error(errorData.message || "Failed to save timezone");
+      }
+      const result = await response.json();
+      console.log("[Settings] Save timezone response:", result);
+      return result;
+    },
+    onSuccess: async (updatedUser) => {
+      console.log("[Settings] Timezone saved successfully:", updatedUser);
+      // Update the query cache with the new user data
+      queryClient.setQueryData(["/api/auth/user"], updatedUser);
+      // Also invalidate to refetch from server to ensure we have the latest
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+      toast({
+        title: "Timezone saved",
+        description: "Your timezone has been saved successfully.",
+      });
+    },
+    onError: (error: any) => {
+      console.error("[Settings] Error saving timezone:", error);
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to save timezone. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Handle saving timezone
+  const handleSaveTimezone = () => {
+    saveTimezoneMutation.mutate(timezone);
+  };
 
   // Logout handler
   const handleLogout = async () => {
@@ -549,7 +644,13 @@ export default function Settings() {
                   data-testid="switch-appointment-reminders"
                 />
               </div>
-              <Button data-testid="button-save-notifications">Save Preferences</Button>
+              <Button 
+                data-testid="button-save-notifications"
+                onClick={handleSaveNotificationPreferences}
+                disabled={saveNotificationPreferencesMutation.isPending}
+              >
+                {saveNotificationPreferencesMutation.isPending ? "Saving..." : "Save Preferences"}
+              </Button>
             </CardContent>
           </Card>
         );
@@ -579,7 +680,13 @@ export default function Settings() {
                   </SelectContent>
                 </Select>
               </div>
-              <Button data-testid="button-save-timezone">Save Timezone</Button>
+              <Button 
+                data-testid="button-save-timezone"
+                onClick={handleSaveTimezone}
+                disabled={saveTimezoneMutation.isPending}
+              >
+                {saveTimezoneMutation.isPending ? "Saving..." : "Save Timezone"}
+              </Button>
             </CardContent>
           </Card>
         );

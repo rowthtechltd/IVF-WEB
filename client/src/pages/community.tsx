@@ -370,88 +370,71 @@ export default function Community() {
         </Card>
       </div>
 
-      {/* Create Post Button - Commented out, using "Start Discussion" button inside Forum tab instead */}
-      {/* <div className="px-6 mb-6">
-        <Dialog open={isCreatePostOpen} onOpenChange={setIsCreatePostOpen}>
-          <DialogTrigger asChild>
-            <Button 
-              variant="ghost" 
-              size="icon"
-              className={`w-10 h-10 rounded-full bg-card shadow-sm transition-opacity ${
-                activeTab === "forum" 
-                  ? "opacity-100 cursor-pointer" 
-                  : "opacity-0 pointer-events-none"
-              }`}
-              disabled={activeTab !== "forum"}
-              data-testid="button-create-post"
-            >
-              <Plus className="text-foreground" size={20} />
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="w-full max-w-md mx-4">
-            <DialogHeader>
-              <DialogTitle data-testid="title-create-post">Create New Post</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <Label htmlFor="category" data-testid="label-category">Category</Label>
-                <select
-                  id="category"
-                  value={newPostCategory}
-                  onChange={(e) => setNewPostCategory(e.target.value)}
-                  className="w-full mt-1 p-2 border border-border rounded-lg bg-background"
-                  data-testid="select-category"
-                >
-                  <option value="question">Question</option>
-                  <option value="experience">Experience</option>
-                  <option value="support">Support</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="title" data-testid="label-title">Title</Label>
-                <Input
-                  id="title"
-                  value={newPostTitle}
-                  onChange={(e) => setNewPostTitle(e.target.value)}
-                  placeholder="What's your question or topic?"
-                  className="mt-1"
-                  data-testid="input-title"
-                />
-              </div>
-              <div>
-                <Label htmlFor="content" data-testid="label-content">Content</Label>
-                <Textarea
-                  id="content"
-                  value={newPostContent}
-                  onChange={(e) => setNewPostContent(e.target.value)}
-                  placeholder="Share your thoughts, experience, or question..."
-                  rows={4}
-                  className="mt-1"
-                  data-testid="textarea-content"
-                />
-              </div>
-              <div className="flex space-x-2">
-                <Button
-                  onClick={() => setIsCreatePostOpen(false)}
-                  variant="outline"
-                  className="flex-1"
-                  data-testid="button-cancel-post"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleCreatePost}
-                  disabled={createPostMutation.isPending}
-                  className="flex-1"
-                  data-testid="button-submit-post"
-                >
-                  {createPostMutation.isPending ? "Posting..." : "Post"}
-                </Button>
-              </div>
+      {/* Create Post Dialog */}
+      <Dialog open={isCreatePostOpen} onOpenChange={setIsCreatePostOpen}>
+        <DialogContent className="w-full max-w-md mx-4">
+          <DialogHeader>
+            <DialogTitle data-testid="title-create-post">Start New Discussion</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="category" data-testid="label-category">Category</Label>
+              <select
+                id="category"
+                value={newPostCategory}
+                onChange={(e) => setNewPostCategory(e.target.value)}
+                className="w-full mt-1 p-2 border border-border rounded-lg bg-background"
+                data-testid="select-category"
+              >
+                <option value="question">Question</option>
+                <option value="experience">Experience</option>
+                <option value="support">Support</option>
+              </select>
             </div>
-          </DialogContent>
-        </Dialog>
-      </div> */}
+            <div>
+              <Label htmlFor="title" data-testid="label-title">Title</Label>
+              <Input
+                id="title"
+                value={newPostTitle}
+                onChange={(e) => setNewPostTitle(e.target.value)}
+                placeholder="What's your question or topic?"
+                className="mt-1"
+                data-testid="input-title"
+              />
+            </div>
+            <div>
+              <Label htmlFor="content" data-testid="label-content">Content</Label>
+              <Textarea
+                id="content"
+                value={newPostContent}
+                onChange={(e) => setNewPostContent(e.target.value)}
+                placeholder="Share your thoughts, experience, or question..."
+                rows={4}
+                className="mt-1"
+                data-testid="textarea-content"
+              />
+            </div>
+            <div className="flex space-x-2">
+              <Button
+                onClick={() => setIsCreatePostOpen(false)}
+                variant="outline"
+                className="flex-1"
+                data-testid="button-cancel-post"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleCreatePost}
+                disabled={createPostMutation.isPending}
+                className="flex-1"
+                data-testid="button-submit-post"
+              >
+                {createPostMutation.isPending ? "Posting..." : "Post"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       
       {/* Tabs */}
       <div className="px-6 mb-6">

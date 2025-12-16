@@ -730,7 +730,7 @@ export default function Tracking() {
         const cycleStartDate = new Date(activeCycle.startDate);
         cycleStartDate.setHours(0, 0, 0, 0);
         
-        // Check if selected date is before cycle start
+        // Check if selected date is before cycle start (this causes Day 0 issue)
         if (selectedDate < cycleStartDate) {
           if (isMounted) {
             setTodaysInsights(null);
@@ -2375,7 +2375,7 @@ export default function Tracking() {
                       cycleStartDate.setHours(0, 0, 0, 0);
                       const estimatedLength = getEstimatedCycleLength(activeCycle.type);
                       
-                      // Check if date is before cycle start
+                      // Check if date is before cycle start (this causes Day 0 issue)
                       const isBeforeCycle = selectedDate < cycleStartDate;
                       
                       // Check if date is after cycle end
@@ -3527,11 +3527,11 @@ export default function Tracking() {
           
           {/* Medications Tab */}
           <TabsContent value="meds" className="mt-6 space-y-3">
-            <Card className="rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center space-x-3">
-                  <Syringe className="text-stone-600" size={24} />
-                  <h3 className="font-semibold text-foreground" data-testid="medications-title">
+            <Card className="rounded-2xl p-6 shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center space-x-3 min-w-0 flex-1">
+                  <Syringe className="text-stone-600 flex-shrink-0" size={24} />
+                  <h3 className="font-semibold text-foreground truncate" data-testid="medications-title">
                     Today's Medications
                   </h3>
                 </div>
@@ -3540,9 +3540,11 @@ export default function Tracking() {
                   size="sm" 
                   data-testid="button-add-medication"
                   onClick={() => setShowAddMedication(true)}
+                  className="flex-shrink-0 whitespace-nowrap"
                 >
-                  <Plus size={16} className="mr-2" />
-                  Add Medication
+                  <Plus size={16} className="mr-2 flex-shrink-0" />
+                  <span className="hidden sm:inline">Add Medication</span>
+                  <span className="sm:hidden">Add</span>
                 </Button>
               </div>
               
@@ -5382,20 +5384,20 @@ export default function Tracking() {
                   </div>
                 ) : (
                   testResults.map((test: any) => (
-                    <Card key={test.id} className="p-4">
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <h5 className="font-medium text-foreground">
+                    <Card key={test.id} className="p-4 overflow-hidden">
+                      <div className="flex justify-between items-start gap-2">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h5 className="font-medium text-foreground break-words">
                               {formatTestName(test.name)}
                             </h5>
                             {test.name === 'endometrial_thickness' && (
-                              <Badge variant="outline" className="text-xs">
+                              <Badge variant="outline" className="text-xs flex-shrink-0">
                                 Ideal: ≥7mm
                               </Badge>
                             )}
                           </div>
-                          <p className="text-sm text-muted-foreground mt-1">
+                          <p className="text-sm text-muted-foreground mt-1 break-words whitespace-normal">
                             Date: {new Date(test.date).toLocaleDateString('en-AU')}
                           </p>
                           {test.value && (
@@ -5660,11 +5662,13 @@ export default function Tracking() {
                           <PopoverTrigger asChild>
                             <Button
                               variant="outline"
-                              className="w-full mt-1 justify-start text-left font-normal"
+                              className="w-full mt-1 justify-start text-left font-normal overflow-hidden"
                               data-testid="event-date-picker"
                             >
-                              <CalendarIcon className="mr-2 h-4 w-4" />
-                              {eventDate ? eventDate.toLocaleDateString('en-AU') : "Pick a date"}
+                              <CalendarIcon className="mr-2 h-4 w-4 flex-shrink-0" />
+                              <span className="truncate">
+                                {eventDate ? eventDate.toLocaleDateString('en-AU') : "Pick a date"}
+                              </span>
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent className="w-auto p-0" align="start">
@@ -6002,11 +6006,11 @@ export default function Tracking() {
                       <TableBody>
                         {cycleSummaryData.testResults.map((test) => (
                           <TableRow key={test.id}>
-                            <TableCell>{formatDisplayDate(test.date)}</TableCell>
-                            <TableCell>{formatTestName(test.type)}</TableCell>
-                            <TableCell className="font-medium">{formatTestName(test.name)}</TableCell>
-                            <TableCell>{test.value ? `${test.value}${test.unit ? ` ${test.unit}` : ""}` : "-"}</TableCell>
-                            <TableCell>{test.referenceRange || "-"}</TableCell>
+                            <TableCell className="break-words whitespace-normal max-w-[120px]">{formatDisplayDate(test.date)}</TableCell>
+                            <TableCell className="break-words whitespace-normal">{formatTestName(test.type)}</TableCell>
+                            <TableCell className="font-medium break-words whitespace-normal">{formatTestName(test.name)}</TableCell>
+                            <TableCell className="break-words whitespace-normal">{test.value ? `${test.value}${test.unit ? ` ${test.unit}` : ""}` : "-"}</TableCell>
+                            <TableCell className="break-words whitespace-normal">{test.referenceRange || "-"}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>

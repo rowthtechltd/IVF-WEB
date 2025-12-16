@@ -159,7 +159,7 @@ export default function Home() {
         const selectedDateStart = startOfDay(selectedInsightDate);
         const cycleStartDate = startOfDay(new Date(activeCycle.startDate));
         
-        // Check if selected date is before cycle start
+        // Check if selected date is before cycle start (this causes Day 0 issue)
         if (selectedDateStart < cycleStartDate) {
           if (isMounted) {
             setTodaysInsights(null);
