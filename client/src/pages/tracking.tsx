@@ -18,6 +18,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy, Droplet, Scan, Scissors, ClipboardList, Trash2, Edit, Pencil } from "lucide-react";
+import HamburgerMenu from "@/components/hamburger-menu";
 import { apiRequest } from "@/lib/queryClient";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
@@ -2383,12 +2384,13 @@ export default function Tracking() {
     <div className="min-h-screen bg-background pb-20">
       {/* Header */}
       <div className="px-6 pt-8 pb-6">
-        <Card className="rounded-2xl p-5 shadow-sm" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+        <Card className="rounded-2xl p-5 shadow-sm relative" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+          <HamburgerMenu className="absolute top-5 right-3 text-white hover:bg-white/10" />
           <div className="text-center">
-            <h1 className="text-xl font-bold text-foreground mb-1" data-testid="header-title">
+            <h1 className="text-xl font-bold text-white mb-1" data-testid="header-title">
               Track Your Journey
             </h1>
-            <p className="text-sm text-muted-foreground" data-testid="header-subtitle">
+            <p className="text-sm text-white/80" data-testid="header-subtitle">
               Log medications, symptoms & test results
             </p>
           </div>
@@ -3126,7 +3128,7 @@ export default function Tracking() {
 
                       <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl">
                         <h4 className="font-medium text-foreground mb-2" data-testid="generate-summary-title">
-                          End-of-Cycle Summary & Export
+                          Cycle Summary & Export
                         </h4>
                         <p className="text-sm text-muted-foreground mb-4">
                           Compile medications, labs, symptoms, milestones, and appointments into a doctor-ready summary.
@@ -6183,9 +6185,9 @@ export default function Tracking() {
 
               {/* Upcoming Events List */}
               {events.length === 0 ? (
-                <div className="bg-amber-50/50 border border-amber-100 rounded-lg p-4">
+                <div className="bg-muted/40 border border-border rounded-lg p-4">
                   <div className="flex flex-col items-center text-center">
-                    <CalendarIcon className="h-8 w-8 text-amber-300 mb-2" />
+                    <CalendarIcon className="h-8 w-8 text-muted-foreground mb-2" />
                     <p className="text-sm text-muted-foreground" data-testid="no-upcoming-events">
                       No upcoming events scheduled. Add your appointments and important dates to stay organized.
                     </p>

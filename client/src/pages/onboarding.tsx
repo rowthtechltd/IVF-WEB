@@ -104,7 +104,7 @@ export default function Onboarding() {
         {step === 1 && (
           <div>
             <Label className="block text-sm font-medium text-foreground mb-3" data-testid="label-treatment-type">
-              What type of treatment are you undergoing?
+              What Type Of Treatment Are You Undergoing?
             </Label>
             <RadioGroup value={treatmentType} onValueChange={setTreatmentType} className="space-y-3">
               {treatmentOptions.map((option) => (
