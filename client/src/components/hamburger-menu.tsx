@@ -153,7 +153,7 @@ export default function HamburgerMenu({ className = "fixed top-4 right-4 z-50" }
                 icon={Mail}
                 label="Contact Support"
                 onClick={() => {
-                  window.open("mailto:support@bloom.com", "_blank");
+                  window.open("mailto:foli.ivf@gmail.com", "_blank");
                   setIsOpen(false);
                 }}
               />
@@ -174,7 +174,7 @@ export default function HamburgerMenu({ className = "fixed top-4 right-4 z-50" }
             <MenuSection title="About">
               <MenuItem
                 icon={Info}
-                label="About Bloom"
+                label="About Foli"
                 path="/about"
                 onClick={() => {
                   setIsOpen(false);

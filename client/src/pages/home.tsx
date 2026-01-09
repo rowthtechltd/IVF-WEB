@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar as CalendarIcon, Lightbulb, Stethoscope, Activity, BookOpen, ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import type { Cycle } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType } from "@/lib/cycleUtils";
 import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
 import HamburgerMenu from "@/components/hamburger-menu";
@@ -18,7 +18,7 @@ export default function Home() {
   const [location] = useLocation();
   const calendarRef = useRef<HTMLDivElement>(null);
 
-  const { data: activeCycle } = useQuery<Cycle>({
+  const { data: activeCycle, isLoading: isLoadingCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
 
@@ -52,10 +52,17 @@ export default function Home() {
 
 
   const { data: rawMilestones } = useQuery<any[]>({
-    queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "/milestones"] : [],
+    queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "milestones"] : [],
     enabled: !!activeCycle,
   });
   const milestones = rawMilestones ?? [];
+
+  // Create a stable reference for milestones to avoid infinite loops
+  // Only track the parts we care about: IDs, statuses, types, and titles
+  const milestonesKey = useMemo(() => {
+    if (!milestones || milestones.length === 0) return '';
+    return milestones.map(m => `${m.id || ''}:${m.status || ''}:${m.type || ''}:${m.title || ''}`).join('|');
+  }, [milestones]);
 
   const [nextMilestoneData, setNextMilestoneData] = useState<{title: string, date: string} | null>(null);
   const [todaysInsights, setTodaysInsights] = useState<any>(null);
@@ -121,85 +128,178 @@ export default function Home() {
             })
           });
         } else if (isMounted) {
-          const collectionDate = new Date(activeCycle.startDate);
-          collectionDate.setDate(collectionDate.getDate() + 14);
-          setNextMilestoneData({
-            title: "Expected Collection",
-            date: collectionDate.toLocaleDateString('en-AU', { 
-              month: 'short', 
-              day: 'numeric', 
-              year: 'numeric' 
-            })
-          });
+          // Find the last milestone (by expected date)
+          if (milestones && milestones.length > 0) {
+            const sortedMilestones = [...milestones].sort((a: any, b: any) => {
+              const dateA = new Date(a.date || 0).getTime();
+              const dateB = new Date(b.date || 0).getTime();
+              return dateB - dateA; // Latest first
+            });
+            
+            const lastMilestone = sortedMilestones[0];
+            if (lastMilestone && lastMilestone.date) {
+              setNextMilestoneData({
+                title: lastMilestone.title || "End Date",
+                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
+                  month: 'short', 
+                  day: 'numeric', 
+                  year: 'numeric' 
+                })
+              });
+            } else {
+              // Fallback
+              const collectionDate = new Date(activeCycle.startDate);
+              collectionDate.setDate(collectionDate.getDate() + 14);
+              setNextMilestoneData({
+                title: "Expected Collection",
+                date: collectionDate.toLocaleDateString('en-AU', { 
+                  month: 'short', 
+                  day: 'numeric', 
+                  year: 'numeric' 
+                })
+              });
+            }
+          } else {
+            // Fallback
+            const collectionDate = new Date(activeCycle.startDate);
+            collectionDate.setDate(collectionDate.getDate() + 14);
+            setNextMilestoneData({
+              title: "Expected Collection",
+              date: collectionDate.toLocaleDateString('en-AU', { 
+                month: 'short', 
+                day: 'numeric', 
+                year: 'numeric' 
+              })
+            });
+          }
         }
       } catch (error) {
         console.error('Error loading next milestone:', error);
         if (isMounted) {
-        const collectionDate = new Date(activeCycle.startDate);
-        collectionDate.setDate(collectionDate.getDate() + 14);
-        setNextMilestoneData({
-          title: "Expected Collection",
-          date: collectionDate.toLocaleDateString('en-AU', { 
-            month: 'short', 
-            day: 'numeric', 
-            year: 'numeric' 
-          })
-        });
+          // Find the last milestone (by expected date)
+          if (milestones && milestones.length > 0) {
+            const sortedMilestones = [...milestones].sort((a: any, b: any) => {
+              const dateA = new Date(a.date || 0).getTime();
+              const dateB = new Date(b.date || 0).getTime();
+              return dateB - dateA; // Latest first
+            });
+            
+            const lastMilestone = sortedMilestones[0];
+            if (lastMilestone && lastMilestone.date) {
+              setNextMilestoneData({
+                title: lastMilestone.title || "End Date",
+                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
+                  month: 'short', 
+                  day: 'numeric', 
+                  year: 'numeric' 
+                })
+              });
+            } else {
+              // Fallback
+              const collectionDate = new Date(activeCycle.startDate);
+              collectionDate.setDate(collectionDate.getDate() + 14);
+              setNextMilestoneData({
+                title: "Expected Collection",
+                date: collectionDate.toLocaleDateString('en-AU', { 
+                  month: 'short', 
+                  day: 'numeric', 
+                  year: 'numeric' 
+                })
+              });
+            }
+          } else {
+            // Fallback
+            const collectionDate = new Date(activeCycle.startDate);
+            collectionDate.setDate(collectionDate.getDate() + 14);
+            setNextMilestoneData({
+              title: "Expected Collection",
+              date: collectionDate.toLocaleDateString('en-AU', { 
+                month: 'short', 
+                day: 'numeric', 
+                year: 'numeric' 
+              })
+            });
+          }
         }
       }
     };
     
     const loadTemplateInsights = async () => {
       try {
+        setInsightsLoading(true);
         const allMilestones = await getMilestonesForCycle(activeCycle.type);
         if (!isMounted) return;
         setCycleMilestones(allMilestones);
         
-        // Calculate cycle day for selected date
-        const selectedDateStart = startOfDay(selectedInsightDate);
-        const cycleStartDate = startOfDay(new Date(activeCycle.startDate));
+        // Always prioritize latest active milestone (not just for today)
+        // Make sure milestones array is available (not just empty array from initial state)
+        let currentMilestone: any = null;
         
-        // Check if selected date is before cycle start (this causes Day 0 issue)
-        if (selectedDateStart < cycleStartDate) {
-          if (isMounted) {
-            setTodaysInsights(null);
-            setInsightsLoading(false);
+        if (milestones && milestones.length > 0) {
+          const latestActiveMilestone = getLatestActiveMilestone(milestones);
+          if (latestActiveMilestone) {
+            // Get the milestone template that matches the active milestone
+            // Try both type and title for better matching
+            currentMilestone = await getMilestoneByType(
+              activeCycle.type,
+              latestActiveMilestone.type,
+              latestActiveMilestone.title
+            );
+            
+            // If still not found, try using just the title
+            if (!currentMilestone && latestActiveMilestone.title) {
+              currentMilestone = await getMilestoneByType(
+                activeCycle.type,
+                latestActiveMilestone.title,
+                latestActiveMilestone.title
+              );
+            }
           }
-          return;
         }
         
-        // Calculate cycle day for selected date
-        const diff = Math.floor((selectedDateStart.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-        const selectedCycleDay = Math.max(diff, 1);
-        
-        // Check if selected date is beyond cycle end (if cycle has end date) or estimated length
-        const estimatedLength = getEstimatedCycleLength(activeCycle.type);
-        if (activeCycle.endDate) {
-          const cycleEndDate = startOfDay(new Date(activeCycle.endDate));
-          if (selectedDateStart > cycleEndDate) {
+        // If no active milestone found, fall back to day-based lookup
+        if (!currentMilestone) {
+          const selectedDate = new Date(selectedInsightDate);
+          selectedDate.setHours(0, 0, 0, 0);
+          const cycleStartDate = new Date(activeCycle.startDate);
+          cycleStartDate.setHours(0, 0, 0, 0);
+          
+          // Check if selected date is before cycle start
+          if (selectedDate < cycleStartDate) {
             if (isMounted) {
               setTodaysInsights(null);
               setInsightsLoading(false);
             }
             return;
           }
-        } else if (estimatedLength && selectedCycleDay > estimatedLength + 7) {
-          // Allow 7 days buffer beyond estimated length
-          if (isMounted) {
-            setTodaysInsights(null);
-            setInsightsLoading(false);
+          
+          // Calculate cycle day for selected date
+          const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+          const selectedCycleDay = Math.max(diff, 1);
+          
+          // Check if selected date is beyond cycle end (if cycle has end date)
+          // No limit on cycle length - cycles can go for several months
+          if (activeCycle.endDate) {
+            const cycleEndDate = new Date(activeCycle.endDate);
+            cycleEndDate.setHours(0, 0, 0, 0);
+            if (selectedDate > cycleEndDate) {
+              if (isMounted) {
+                setTodaysInsights(null);
+                setInsightsLoading(false);
+              }
+              return;
+            }
           }
-          return;
+          
+          currentMilestone = await getMilestoneForDay(
+            activeCycle.type,
+            selectedCycleDay,
+            allMilestones
+          );
         }
-        
-        const currentMilestone = await getMilestoneForDay(
-          activeCycle.type,
-          selectedCycleDay,
-          allMilestones
-        );
 
         if (isMounted) {
-        setTodaysInsights(currentMilestone);
+          setTodaysInsights(currentMilestone);
           setInsightsLoading(false);
         }
       } catch (error) {
@@ -214,13 +314,39 @@ export default function Home() {
     
     const loadCurrentPhase = async () => {
       try {
-        const phase = await detectCurrentPhase(
-          activeCycle.type,
-          Math.max(cycleDay, 1),
-          milestones
-        );
+        // First, try to get the latest active milestone (in-progress or completed)
+        // Only check if milestones are loaded
+        const latestActiveMilestone = milestones && milestones.length > 0 
+          ? getLatestActiveMilestone(milestones) 
+          : null;
+        
+        let phase: CyclePhase;
+        
+        if (latestActiveMilestone) {
+          // Use milestone-based phase detection
+          // Get the milestone template to find which phase it belongs to
+          const milestoneTemplate = await getMilestoneByType(
+            activeCycle.type,
+            latestActiveMilestone.type,
+            latestActiveMilestone.title
+          );
+          
+          if (milestoneTemplate) {
+            // Find the phase that corresponds to this milestone
+            // Use milestone day if available, otherwise use current cycle day
+            const milestoneDay = milestoneTemplate.day || Math.max(cycleDay, 1);
+            phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
+          } else {
+            // Fallback: use cycle day but with milestone context
+            phase = await detectCurrentPhase(activeCycle.type, Math.max(cycleDay, 1), milestones);
+          }
+        } else {
+          // No active milestone, use cycle day
+          phase = await detectCurrentPhase(activeCycle.type, Math.max(cycleDay, 1), milestones);
+        }
+        
         if (isMounted) {
-        setCurrentPhase(phase);
+          setCurrentPhase(phase);
         }
       } catch (error) {
         console.error('Error detecting current phase:', error);
@@ -228,14 +354,13 @@ export default function Home() {
     };
     
     loadNextMilestone();
-    setInsightsLoading(true);
     loadTemplateInsights();
     loadCurrentPhase();
 
     return () => {
       isMounted = false;
     };
-  }, [activeCycle?.id, activeCycle?.type, cycleDay, rawMilestones, selectedInsightDate]);
+  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, activeCycle?.endDate, cycleDay, milestonesKey, selectedInsightDate]);
 
   // Load relevant educational articles based on phase and cycle type
   useEffect(() => {
@@ -258,7 +383,7 @@ export default function Home() {
     loadEducationalContent();
   }, [activeCycle?.id, currentPhase?.name]);
 
-  const { data: user } = useQuery({
+  const { data: user, isLoading: isLoadingUser } = useQuery({
     queryKey: ["/api/auth/user"],
   });
 
@@ -307,8 +432,11 @@ export default function Home() {
   }
 
   const getGreeting = () => {
+    if (isLoadingUser) {
+      return 'Loading...';
+    }
     const hour = new Date().getHours();
-    const firstName = (user as any)?.firstName || 'Sarah';
+    const firstName = (user as any)?.firstName || 'there';
     if (hour < 12) return `Good Morning, ${firstName}`;
     if (hour < 17) return `Good Afternoon, ${firstName}`;
     return `Good Evening, ${firstName}`;
@@ -325,6 +453,25 @@ export default function Home() {
 
   const getStartDate = () => {
     if (!activeCycle) return "Feb 15, 2025"; // Default for demo
+    
+    // Find 'Cycle started' milestone
+    const cycleStartedMilestone = milestones.find((m: any) => 
+      m.type === 'cycle-start' || 
+      m.type === 'cycle_start' ||
+      m.title?.toLowerCase().includes('cycle start') ||
+      m.title?.toLowerCase().includes('cycle day 1') ||
+      m.title?.toLowerCase() === 'cycle started'
+    );
+    
+    if (cycleStartedMilestone && cycleStartedMilestone.date) {
+      return new Date(cycleStartedMilestone.date).toLocaleDateString('en-AU', { 
+        month: 'short', 
+        day: 'numeric', 
+        year: 'numeric' 
+      });
+    }
+    
+    // Fallback to cycle startDate if no milestone found
     return new Date(activeCycle.startDate).toLocaleDateString('en-AU', { 
       month: 'short', 
       day: 'numeric', 
@@ -335,6 +482,28 @@ export default function Home() {
   const getNextUpcomingMilestone = () => {
     if (nextMilestoneData) {
       return nextMilestoneData;
+    }
+    
+    // Find the last milestone (by expected date/order)
+    if (activeCycle && milestones.length > 0) {
+      // Sort milestones by date (expected date)
+      const sortedMilestones = [...milestones].sort((a: any, b: any) => {
+        const dateA = new Date(a.date || 0).getTime();
+        const dateB = new Date(b.date || 0).getTime();
+        return dateB - dateA; // Latest first
+      });
+      
+      const lastMilestone = sortedMilestones[0];
+      if (lastMilestone && lastMilestone.date) {
+        return {
+          title: lastMilestone.title || "End Date",
+          date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
+            month: 'short', 
+            day: 'numeric', 
+            year: 'numeric' 
+          })
+        };
+      }
     }
     
     // Fallback while loading
@@ -358,7 +527,11 @@ export default function Home() {
           <HamburgerMenu className="absolute top-6 right-3 text-white hover:bg-white/10" />
           <div className="text-center">
             <h1 className="text-xl font-bold text-white mb-1" data-testid="greeting-display">
-              {getGreeting()}
+              {isLoadingUser ? (
+                <span className="inline-block animate-pulse">Loading...</span>
+              ) : (
+                getGreeting()
+              )}
             </h1>
             <p className="text-sm text-white/80" data-testid="date-display">
               {getTodayDate()}
@@ -371,7 +544,11 @@ export default function Home() {
       <div className="px-6 space-y-3">
         {/* Cycle Summary Card */}
         <Card className="rounded-2xl p-6 shadow-sm">
-          {activeCycle ? (
+          {isLoadingCycle ? (
+            <div className="flex items-center justify-center py-8">
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
+            </div>
+          ) : activeCycle ? (
             <>
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-3">
@@ -479,7 +656,7 @@ export default function Home() {
         </Card>
 
         {/* Personalized Insights */}
-        {activeCycle && (
+        {!isLoadingCycle && activeCycle && (
           <Card className="rounded-2xl p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="flex items-center space-x-3">
@@ -520,14 +697,12 @@ export default function Home() {
               // Check if date is before cycle start
               const isBeforeCycle = selectedDateStart < cycleStartDate;
               
-              // Check if date is after cycle end
+              // Check if date is after cycle end (if cycle has end date)
+              // No limit on cycle length - cycles can go for several months
               let isAfterCycle = false;
               if (activeCycle.endDate) {
                 const cycleEndDate = startOfDay(new Date(activeCycle.endDate));
                 isAfterCycle = selectedDateStart > cycleEndDate;
-              } else if (estimatedLength) {
-                const diff = Math.floor((selectedDateStart.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                isAfterCycle = diff > estimatedLength + 7; // 7 days buffer
               }
               
               if (isBeforeCycle) {
@@ -541,10 +716,8 @@ export default function Home() {
                 );
               }
               
-              if (isAfterCycle) {
-                const endDateText = activeCycle.endDate 
-                  ? new Date(activeCycle.endDate).toLocaleDateString('en-AU')
-                  : `approximately ${estimatedLength} days from cycle start`;
+              if (isAfterCycle && activeCycle.endDate) {
+                const endDateText = new Date(activeCycle.endDate).toLocaleDateString('en-AU');
                 return (
                   <div className="text-center py-6">
                     <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
@@ -644,9 +817,11 @@ export default function Home() {
         )}
 
         {/* Calendar */}
-        <div id="cycle-calendar" ref={calendarRef}>
-          <CycleCalendar activeCycle={activeCycle} />
-        </div>
+        {!isLoadingCycle && (
+          <div id="cycle-calendar" ref={calendarRef}>
+            <CycleCalendar activeCycle={activeCycle} />
+          </div>
+        )}
       </div>
     </div>
   );

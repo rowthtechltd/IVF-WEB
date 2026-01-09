@@ -70,11 +70,11 @@ const formatDateParam = (date: Date) => {
 const formatSymptomDetails = (symptom: Symptom) => {
   const parts: string[] = [];
   if (symptom.mood) parts.push(`Mood: ${symptom.mood}`);
-  if (symptom.fatigue) parts.push(`Fatigue ${symptom.fatigue}/5`);
-  if (symptom.bloating) parts.push(`Bloating ${symptom.bloating}/5`);
-  if (symptom.nausea) parts.push(`Nausea ${symptom.nausea}/5`);
-  if (symptom.headache) parts.push(`Headache ${symptom.headache}/5`);
-  if (symptom.moodSwings) parts.push(`Mood swings ${symptom.moodSwings}/5`);
+  if (symptom.fatigue) parts.push(`Fatigue`);
+  if (symptom.bloating) parts.push(`Bloating`);
+  if (symptom.nausea) parts.push(`Nausea`);
+  if (symptom.headache) parts.push(`Headache`);
+  if (symptom.moodSwings) parts.push(`Mood swings`);
   if (symptom.notes) parts.push(symptom.notes);
   return parts.length ? parts.join(" • ") : "Symptoms logged";
 };

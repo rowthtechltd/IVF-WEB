@@ -18,7 +18,7 @@ export default function About() {
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <h1 className="text-2xl font-bold">About Bloom</h1>
+          <h1 className="text-2xl font-bold">About Foli</h1>
         </div>
 
         <div className="space-y-3">
@@ -46,7 +46,7 @@ export default function About() {
             </CardHeader>
             <CardContent>
               <p className="text-muted-foreground">
-                Bloom is a comprehensive fertility tracking application designed to support women
+                Foli is a comprehensive fertility tracking application designed to support women
                 going through IVF and fertility treatments in Australia. The app provides tools for
                 tracking treatment cycles, medications, symptoms, and appointments, alongside
                 community features and AI-powered support.
@@ -87,11 +87,11 @@ export default function About() {
                 For questions or support, please contact us at:
               </p>
               <a
-                href="mailto:support@bloom.com"
+                href="mailto:foli.ivf@gmail.com"
                 className="text-primary hover:underline"
                 data-testid="link-support-email"
               >
-                support@bloom.com
+                foli.ivf@gmail.com
               </a>
             </CardContent>
           </Card>

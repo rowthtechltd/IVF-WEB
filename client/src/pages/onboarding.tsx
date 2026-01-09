@@ -12,8 +12,6 @@ import { useLocation } from "wouter";
 export default function Onboarding() {
   const [step, setStep] = useState(1);
   const [treatmentType, setTreatmentType] = useState("ivf");
-  const [age, setAge] = useState("");
-  const [location, setLocation] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   
@@ -23,8 +21,6 @@ export default function Onboarding() {
   const handleContinue = () => {
     if (step === 1 && treatmentType) {
       setStep(2);
-    } else if (step === 2 && age && location) {
-      setStep(3);
     }
   };
 
@@ -35,8 +31,6 @@ export default function Onboarding() {
       const { data: { user }, error } = await supabase.auth.updateUser({
         data: {
           treatment_type: treatmentType,
-          age: parseInt(age),
-          location,
           clinic_name: clinicName || null,
           onboarding_completed: true,
         },
@@ -46,7 +40,7 @@ export default function Onboarding() {
 
       toast({
         title: "Profile complete!",
-        description: "Welcome to Bloom. Let's get started!",
+        description: "Welcome to Foli. Let's get started!",
       });
       
       setLocationPath("/");
@@ -74,18 +68,6 @@ export default function Onboarding() {
     { value: "egg-freezing", label: "Egg freezing", description: "Fertility Preservation" },
   ];
 
-  const ages = Array.from({ length: 25 }, (_, i) => i + 20);
-  const locations = [
-    "Sydney, NSW",
-    "Melbourne, VIC",
-    "Brisbane, QLD",
-    "Perth, WA",
-    "Adelaide, SA",
-    "Canberra, ACT",
-    "Darwin, NT",
-    "Hobart, TAS",
-  ];
-
   return (
     <div className="max-w-sm mx-auto min-h-screen bg-background">
       {/* Header */}
@@ -106,13 +88,13 @@ export default function Onboarding() {
       {/* Progress */}
       <div className="px-6 mb-8">
         <div className="flex justify-between text-xs text-muted-foreground mb-2">
-          <span data-testid="text-step">Step {step} of 3</span>
-          <span data-testid="text-progress">{Math.round((step / 3) * 100)}%</span>
+          <span data-testid="text-step">Step {step} of 2</span>
+          <span data-testid="text-progress">{Math.round((step / 2) * 100)}%</span>
         </div>
         <div className="w-full bg-muted rounded-full h-2">
           <div 
             className="bg-primary h-2 rounded-full transition-all duration-300" 
-            style={{ width: `${(step / 3) * 100}%` }}
+            style={{ width: `${(step / 2) * 100}%` }}
           ></div>
         </div>
       </div>
@@ -150,47 +132,6 @@ export default function Onboarding() {
         )}
 
         {step === 2 && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label className="block text-sm font-medium text-foreground mb-2" data-testid="label-age">
-                  Age
-                </Label>
-                <Select value={age} onValueChange={setAge}>
-                  <SelectTrigger className="w-full bg-input border border-border rounded-xl p-3" data-testid="select-age">
-                    <SelectValue placeholder="Select age" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ages.map(ageOption => (
-                      <SelectItem key={ageOption} value={ageOption.toString()}>
-                        {ageOption}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="block text-sm font-medium text-foreground mb-2" data-testid="label-location">
-                  Location
-                </Label>
-                <Select value={location} onValueChange={setLocation}>
-                  <SelectTrigger className="w-full bg-input border border-border rounded-xl p-3" data-testid="select-location">
-                    <SelectValue placeholder="Select location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map(loc => (
-                      <SelectItem key={loc} value={loc}>
-                        {loc}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {step === 3 && (
           <div>
             <Label className="block text-sm font-medium text-foreground mb-3" data-testid="label-clinic">
               Current Clinic (Optional)
@@ -220,16 +161,15 @@ export default function Onboarding() {
       {/* Continue Button */}
       <div className="fixed bottom-0 left-0 right-0 max-w-sm mx-auto p-6 bg-background">
         <Button 
-          onClick={step === 3 ? handleComplete : handleContinue}
+          onClick={step === 2 ? handleComplete : handleContinue}
           disabled={
             (step === 1 && !treatmentType) ||
-            (step === 2 && (!age || !location)) ||
             isLoading
           }
           className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold shadow-sm h-auto"
           data-testid="button-continue"
         >
-          {isLoading ? "Completing..." : step === 3 ? "Complete Setup" : "Continue"}
+          {isLoading ? "Completing..." : step === 2 ? "Complete Setup" : "Continue"}
         </Button>
       </div>
     </div>

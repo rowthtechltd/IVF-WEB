@@ -26,6 +26,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await setupAuth(app);
   console.log("[Routes] Auth middleware setup complete");
 
+  // Delete all existing doctors and seed new ones on startup
+  try {
+    console.log("[Routes] Deleting all existing doctors...");
+    await storage.deleteAllDoctors();
+    console.log("[Routes] All doctors deleted");
+    
+    console.log("[Routes] Seeding doctors from Excel data...");
+    await storage.ensureDoctorsSeeded();
+    console.log("[Routes] Doctor seeding complete");
+  } catch (error) {
+    console.error("[Routes] Error during doctor deletion/seeding:", error);
+    // Continue even if seeding fails
+  }
+
   // Seed medication info on startup
   try {
     await storage.ensureMedicationInfoSeeded();
@@ -656,6 +670,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete("/api/cycles/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      await storage.deleteCycle(id, userId);
+      res.json({ message: "Cycle deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting cycle:", error);
+      if (error.message === "Cycle not found") {
+        res.status(404).json({ message: "Cycle not found" });
+      } else if (error.message.includes("Unauthorized")) {
+        res.status(403).json({ message: "Unauthorized: You can only delete your own cycles" });
+      } else {
+        res.status(500).json({ message: "Failed to delete cycle" });
+      }
+    }
+  });
+
   // Cycle summary endpoint
   app.get("/api/cycles/:id/summary", isAuthenticated, async (req: any, res) => {
     try {
@@ -834,44 +866,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // Create a copy to avoid mutating the original request body
     const validatedData = { ...data };
     
-    // Explicitly reject null values for dates (treat as attempt to remove required data)
-    if (validatedData.startDate === null) {
+    // Only validate that date is provided (single date field)
+    if (!validatedData.date) {
       return {
         isValid: false,
-        error: "Cannot remove start date from a milestone",
-        validatedData
-      };
-    }
-    if (validatedData.endDate === null) {
-      return {
-        isValid: false,
-        error: "Cannot remove end date from a milestone",
-        validatedData
-      };
-    }
-    
-    // Merge with existing milestone data to get the final state
-    const finalState = existingMilestone 
-      ? { ...existingMilestone, ...validatedData }
-      : validatedData;
-    
-    // Check the resulting status
-    const resultingStatus = finalState.status || 'pending';
-
-    // Rule 1: All non-pending milestones MUST have a startDate
-    if (resultingStatus !== 'pending' && !finalState.startDate) {
-      return {
-        isValid: false,
-        error: "Start date is required for milestones that are in-progress, completed, or cancelled",
-        validatedData
-      };
-    }
-
-    // Rule 2: All completed or cancelled milestones MUST have an endDate
-    if ((resultingStatus === 'completed' || resultingStatus === 'cancelled') && !finalState.endDate) {
-      return {
-        isValid: false,
-        error: "End date is required when completing or cancelling a milestone",
+        error: "Date is required for milestones",
         validatedData
       };
     }
@@ -1107,6 +1106,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete("/api/medications/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the medication belongs to the user
+      const existingMedication = await storage.getMedicationById(id);
+      if (!existingMedication) {
+        return res.status(404).json({ message: "Medication not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingMedication.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      await storage.deleteMedication(id);
+      res.json({ message: "Medication deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting medication:", error);
+      if (error.message === "Medication not found") {
+        return res.status(404).json({ message: "Medication not found" });
+      }
+      res.status(500).json({ message: "Failed to delete medication" });
+    }
+  });
+
   app.post(
     "/api/medications/:id/log",
     isAuthenticated,
@@ -1196,6 +1223,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.patch("/api/symptoms/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the symptom belongs to the user
+      const existingSymptom = await storage.getSymptomById(id);
+      if (!existingSymptom) {
+        return res.status(404).json({ message: "Symptom not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingSymptom.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      const updateData = req.body;
+      const symptom = await storage.updateSymptom(id, updateData);
+      res.json(symptom);
+    } catch (error) {
+      console.error("Error updating symptom:", error);
+      res.status(500).json({ message: "Failed to update symptom" });
+    }
+  });
+
+  app.delete("/api/symptoms/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the symptom belongs to the user
+      const existingSymptom = await storage.getSymptomById(id);
+      if (!existingSymptom) {
+        return res.status(404).json({ message: "Symptom not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingSymptom.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      await storage.deleteSymptom(id);
+      res.json({ message: "Symptom deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting symptom:", error);
+      if (error.message === "Symptom not found") {
+        return res.status(404).json({ message: "Symptom not found" });
+      }
+      res.status(500).json({ message: "Failed to delete symptom" });
+    }
+  });
+
   // Test results routes
   app.get(
     "/api/cycles/:cycleId/test-results",
@@ -1249,6 +1330,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete("/api/test-results/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the test result belongs to the user
+      const existingResult = await storage.getTestResultById(id);
+      if (!existingResult) {
+        return res.status(404).json({ message: "Test result not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingResult.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      await storage.deleteTestResult(id);
+      res.json({ message: "Test result deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting test result:", error);
+      if (error.message === "Test result not found") {
+        return res.status(404).json({ message: "Test result not found" });
+      }
+      res.status(500).json({ message: "Failed to delete test result" });
+    }
+  });
+
   // Appointment routes
   app.get(
     "/api/appointments/upcoming",
@@ -1299,6 +1408,68 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error creating appointment:", error);
       res.status(500).json({ message: "Failed to create appointment" });
+    }
+  });
+
+  app.patch("/api/appointments/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the appointment belongs to the user
+      const existingAppointment = await storage.getAppointmentById(id);
+      if (!existingAppointment) {
+        return res.status(404).json({ message: "Appointment not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingAppointment.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      const updateData = req.body;
+      if (updateData.date) {
+        const dateValue = new Date(updateData.date);
+        if (isNaN(dateValue.getTime())) {
+          return res.status(400).json({ message: "Invalid appointment date" });
+        }
+        updateData.date = dateValue;
+      }
+      
+      const appointment = await storage.updateAppointment(id, updateData);
+      res.json(appointment);
+    } catch (error) {
+      console.error("Error updating appointment:", error);
+      res.status(500).json({ message: "Failed to update appointment" });
+    }
+  });
+
+  app.delete("/api/appointments/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+      
+      // Verify the appointment belongs to the user
+      const existingAppointment = await storage.getAppointmentById(id);
+      if (!existingAppointment) {
+        return res.status(404).json({ message: "Appointment not found" });
+      }
+      
+      // Verify the cycle belongs to the user
+      const cycle = await storage.getCycleById(existingAppointment.cycleId);
+      if (!cycle || cycle.userId !== userId) {
+        return res.status(403).json({ message: "Unauthorized" });
+      }
+      
+      await storage.deleteAppointment(id);
+      res.json({ message: "Appointment deleted successfully" });
+    } catch (error: any) {
+      console.error("Error deleting appointment:", error);
+      if (error.message === "Appointment not found") {
+        return res.status(404).json({ message: "Appointment not found" });
+      }
+      res.status(500).json({ message: "Failed to delete appointment" });
     }
   });
 

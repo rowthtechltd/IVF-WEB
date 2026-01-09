@@ -108,7 +108,7 @@ export default function Signup() {
       if (authData.user) {
         toast({
           title: "Account created!",
-          description: "Welcome to Bloom. Let's get started!",
+          description: "Welcome to Foli. Let's get started!",
         });
         setLocation("/");
       }
@@ -134,7 +134,7 @@ export default function Signup() {
             Create Your Account
           </h1>
           <p className="text-sm text-muted-foreground px-6" data-testid="text-subtitle">
-            Join Bloom and begin your personalized fertility journey
+            Join Foli and begin your personalized fertility journey
           </p>
         </div>
 

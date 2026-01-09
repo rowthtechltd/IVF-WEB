@@ -50,9 +50,9 @@ export async function sendEmailNotification(options: NotificationOptions): Promi
     // if (emailService === 'resend') {
     //   const resend = new Resend(process.env.RESEND_API_KEY);
     //   await resend.emails.send({
-    //     from: process.env.EMAIL_FROM || 'noreply@bloom.com',
+    //     from: process.env.EMAIL_FROM || 'noreply@foli.com',
     //     to: options.to,
-    //     subject: options.subject || 'Notification from Bloom',
+    //     subject: options.subject || 'Notification from Foli',
     //     html: options.body,
     //   });
     // }
@@ -144,7 +144,7 @@ export async function notifyDoctorOfAppointment(data: AppointmentNotificationDat
         ${data.notes ? `<li><strong>Notes:</strong> ${data.notes}</li>` : ""}
       </ul>
       <p>Please confirm this appointment at your earliest convenience.</p>
-      <p>Best regards,<br>The Bloom Team</p>
+      <p>Best regards,<br>The Foli Team</p>
     `;
 
     notifications.push(
@@ -210,7 +210,7 @@ export async function notifyPatientOfAppointment(
       ${data.notes ? `<li><strong>Your Notes:</strong> ${data.notes}</li>` : ""}
     </ul>
     <p>We'll send you a reminder closer to your appointment date.</p>
-    <p>Best regards,<br>The Bloom Team</p>
+    <p>Best regards,<br>The Foli Team</p>
   `;
 
   await sendEmailNotification({

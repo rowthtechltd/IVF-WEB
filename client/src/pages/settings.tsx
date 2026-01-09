@@ -281,7 +281,7 @@ export default function Settings() {
 
       // Create CSV blob
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const filename = `bloom-data-export-${new Date().toISOString().split("T")[0]}.csv`;
+      const filename = `foli-data-export-${new Date().toISOString().split("T")[0]}.csv`;
 
       // Download the file
       const url = URL.createObjectURL(blob);
@@ -739,7 +739,7 @@ export default function Settings() {
                 <div>
                   <h4 className="font-medium text-destructive">Danger Zone</h4>
                   <p className="text-sm text-muted-foreground">
-                    Permanently delete your Bloom account and remove all associated data. This action cannot be undone.
+                    Permanently delete your Foli account and remove all associated data. This action cannot be undone.
                   </p>
                 </div>
                 <Button
@@ -827,7 +827,7 @@ export default function Settings() {
         <DialogHeader>
           <DialogTitle>Delete Account</DialogTitle>
           <DialogDescription>
-            This action is permanent and will remove all of your cycle data, events, and personal information from Bloom. Please confirm by entering your password.
+            This action is permanent and will remove all of your cycle data, events, and personal information from Foli. Please confirm by entering your password.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

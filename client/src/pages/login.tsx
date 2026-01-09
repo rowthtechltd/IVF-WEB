@@ -77,7 +77,7 @@ export default function Login() {
             <Heart className="text-primary-foreground text-3xl" />
           </div>
           <h1 className="text-2xl font-bold text-foreground mb-2" data-testid="title-login">
-            Welcome to Bloom
+            Welcome to Foli
           </h1>
           <p className="text-muted-foreground px-6" data-testid="text-subtitle">
             Sign in to continue your fertility journey
