@@ -341,6 +341,54 @@ export const events = pgTable("events", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Reference data tables for static/lookup data
+export const treatmentTypes = pgTable("treatment_types", {
+  id: varchar("id").primaryKey(),
+  label: varchar("label").notNull(),
+  description: text("description"),
+  displayOrder: integer("display_order").default(0),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const clinics = pgTable("clinics", {
+  id: varchar("id").primaryKey(),
+  name: varchar("name").notNull().unique(),
+  displayOrder: integer("display_order").default(0),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const cycleTypes = pgTable("cycle_types", {
+  id: varchar("id").primaryKey(),
+  label: varchar("label").notNull(),
+  displayOrder: integer("display_order").default(0),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const eventTypes = pgTable("event_types", {
+  id: varchar("id").primaryKey(),
+  label: varchar("label").notNull(),
+  displayOrder: integer("display_order").default(0),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const milestoneTypes = pgTable("milestone_types", {
+  id: varchar("id").primaryKey(),
+  cycleType: varchar("cycle_type").notNull(), // ivf-fresh, ivf-frozen, iui, egg-freezing
+  label: varchar("label").notNull(),
+  displayOrder: integer("display_order").default(0),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   cycles: many(cycles),
@@ -652,3 +700,15 @@ export type InsertCommunityArticle = z.infer<typeof insertCommunityArticleSchema
 export type CommunityArticle = typeof communityArticles.$inferSelect;
 export type InsertEvent = z.infer<typeof insertEventSchema>;
 export type Event = typeof events.$inferSelect;
+
+// Reference data types
+export type TreatmentType = typeof treatmentTypes.$inferSelect;
+export type InsertTreatmentType = typeof treatmentTypes.$inferInsert;
+export type Clinic = typeof clinics.$inferSelect;
+export type InsertClinic = typeof clinics.$inferInsert;
+export type CycleType = typeof cycleTypes.$inferSelect;
+export type InsertCycleType = typeof cycleTypes.$inferInsert;
+export type EventType = typeof eventTypes.$inferSelect;
+export type InsertEventType = typeof eventTypes.$inferInsert;
+export type MilestoneType = typeof milestoneTypes.$inferSelect;
+export type InsertMilestoneType = typeof milestoneTypes.$inferInsert;

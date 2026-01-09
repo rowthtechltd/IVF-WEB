@@ -744,6 +744,44 @@ export default function Tracking() {
     enabled: !!activeCycle,
   });
 
+  // Fetch reference data
+  const { data: cycleTypes = [], isLoading: isLoadingCycleTypes, error: cycleTypesError } = useQuery({
+    queryKey: ["/api/reference/cycle-types"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/reference/cycle-types");
+      if (!response.ok) {
+        throw new Error("Failed to fetch cycle types");
+      }
+      return response.json();
+    },
+    retry: 2,
+  });
+
+  const { data: eventTypes = [], isLoading: isLoadingEventTypes, error: eventTypesError } = useQuery({
+    queryKey: ["/api/reference/event-types"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/reference/event-types");
+      if (!response.ok) {
+        throw new Error("Failed to fetch event types");
+      }
+      return response.json();
+    },
+    retry: 2,
+  });
+
+  const { data: milestoneTypes = [], isLoading: isLoadingMilestoneTypes, error: milestoneTypesError } = useQuery({
+    queryKey: ["/api/reference/milestone-types", activeCycle?.type],
+    queryFn: async () => {
+      const response = await apiRequest("GET", `/api/reference/milestone-types${activeCycle?.type ? `?cycleType=${activeCycle.type}` : ''}`);
+      if (!response.ok) {
+        throw new Error("Failed to fetch milestone types");
+      }
+      return response.json();
+    },
+    enabled: !!activeCycle,
+    retry: 2,
+  });
+
   const { data: loggedSymptoms = [] } = useQuery<Symptom[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "symptoms"] : [],
     enabled: !!activeCycle,
@@ -2454,19 +2492,21 @@ export default function Tracking() {
                     <Label htmlFor="cycle-type" className="text-sm font-medium text-foreground">
                       Cycle Type
                     </Label>
-                    <Select value={newCycleType} onValueChange={setNewCycleType}>
+                    <Select value={newCycleType} onValueChange={setNewCycleType} disabled={isLoadingCycleTypes || cycleTypes.length === 0}>
                       <SelectTrigger className="mt-1" data-testid="select-cycle-type">
-                        <SelectValue placeholder="Select cycle type" />
+                        <SelectValue placeholder={isLoadingCycleTypes ? "Loading..." : cycleTypes.length === 0 ? "No cycle types available" : "Select cycle type"} />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ivf-fresh">IVF Fresh Cycle</SelectItem>
-                        <SelectItem value="ivf-frozen">IVF Frozen Cycle (FET)</SelectItem>
-                        <SelectItem value="egg-freezing">Egg Freezing</SelectItem>
-                        <SelectItem value="iui">IUI Cycle</SelectItem>
-                        <SelectItem value="monitoring">Monitoring Cycle</SelectItem>
-                        <SelectItem value="natural">Natural Cycle</SelectItem>
+                        {cycleTypes.map((type: any) => (
+                          <SelectItem key={type.id} value={type.id}>
+                            {type.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    {cycleTypesError && (
+                      <p className="text-xs text-destructive mt-1">Failed to load cycle types. Please refresh.</p>
+                    )}
                   </div>
                   
                   <div>
@@ -2862,16 +2902,16 @@ export default function Tracking() {
                     <div className="space-y-4 py-2">
                       <div>
                         <Label className="text-sm font-medium text-foreground">Reminder Type</Label>
-                        <Select value={quickEventType} onValueChange={setQuickEventType}>
+                        <Select value={quickEventType} onValueChange={setQuickEventType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
                           <SelectTrigger className="mt-1">
-                            <SelectValue placeholder="Select reminder type" />
+                            <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select reminder type"} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
-                            <SelectItem value="test_result">Lab or monitoring</SelectItem>
-                            <SelectItem value="procedure">Procedure</SelectItem>
-                            <SelectItem value="medication">Medication reminder</SelectItem>
-                            <SelectItem value="general_note">Other</SelectItem>
+                            {eventTypes.map((type: any) => (
+                              <SelectItem key={type.id} value={type.id}>
+                                {type.label}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>
@@ -2985,39 +3025,26 @@ export default function Tracking() {
                         <Label htmlFor="milestone-type" className="text-sm font-medium text-foreground">
                           Milestone Type <span className="text-red-500">*</span>
                         </Label>
-                        <Select value={milestoneType} onValueChange={setMilestoneType}>
+                        <Select value={milestoneType} onValueChange={setMilestoneType} disabled={isLoadingMilestoneTypes || milestoneTypes.length === 0}>
                           <SelectTrigger className="mt-1" data-testid="select-milestone-type">
-                            <SelectValue placeholder="Select milestone" />
+                            <SelectValue placeholder={isLoadingMilestoneTypes ? "Loading..." : milestoneTypes.length === 0 ? "No milestones available" : "Select milestone"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {activeCycle?.type === 'ivf-fresh' && (
-                              <>
-                                <SelectItem value="stimulation-start">Stimulation Started</SelectItem>
-                                <SelectItem value="trigger-shot">Trigger Shot</SelectItem>
-                                <SelectItem value="egg-collection">Egg Collection</SelectItem>
-                                <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
-                              </>
-                            )}
-                            {(activeCycle?.type === 'ivf-frozen' || activeCycle?.type === 'fet') && (
-                              <>
-                                <SelectItem value="ultrasound">Ultrasound</SelectItem>
-                                <SelectItem value="monitoring-bloods">Monitoring Bloods</SelectItem>
-                                <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
-                                <SelectItem value="beta-test">BETA</SelectItem>
-                                <SelectItem value="other">Other</SelectItem>
-                              </>
-                            )}
-                            {activeCycle?.type === 'iui' && (
-                              <SelectItem value="iui-procedure">IUI Procedure</SelectItem>
-                            )}
-                            {activeCycle?.type !== 'ivf-frozen' && (
-                              <>
-                                <SelectItem value="beta-test">Beta Test</SelectItem>
-                                <SelectItem value="other">Other</SelectItem>
-                              </>
-                            )}
+                            {milestoneTypes
+                              .filter((type: any) => type.cycleType === activeCycle?.type)
+                              .map((type: any) => (
+                                <SelectItem key={type.id} value={type.id}>
+                                  {type.label}
+                                </SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
+                        {milestoneTypesError && (
+                          <p className="text-xs text-destructive mt-1">Failed to load milestone types. Please refresh.</p>
+                        )}
+                        {!isLoadingMilestoneTypes && milestoneTypes.length > 0 && milestoneTypes.filter((type: any) => type.cycleType === activeCycle?.type).length === 0 && (
+                          <p className="text-xs text-muted-foreground mt-1">No milestones available for this cycle type.</p>
+                        )}
                       </div>
                       
                       <div>
@@ -6014,18 +6041,21 @@ export default function Tracking() {
                       <Label className="text-sm font-medium text-foreground">
                         Event Type
                       </Label>
-                      <Select value={eventType} onValueChange={setEventType}>
+                      <Select value={eventType} onValueChange={setEventType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
                         <SelectTrigger className="mt-1" data-testid="select-event-type">
-                          <SelectValue placeholder="Select event type" />
+                          <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select event type"} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
-                          <SelectItem value="procedure">Procedure</SelectItem>
-                          <SelectItem value="test_result">Lab or test</SelectItem>
-                          <SelectItem value="medication">Medication reminder</SelectItem>
-                          <SelectItem value="general_note">Other</SelectItem>
+                          {eventTypes.map((type: any) => (
+                            <SelectItem key={type.id} value={type.id}>
+                              {type.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
+                      {eventTypesError && (
+                        <p className="text-xs text-destructive mt-1">Failed to load event types. Please refresh.</p>
+                      )}
                     </div>
 
                     <div>
@@ -7066,18 +7096,21 @@ export default function Tracking() {
               <Label className="text-sm font-medium text-foreground">
                 Event Type
               </Label>
-              <Select value={editAppointmentType} onValueChange={setEditAppointmentType}>
+              <Select value={editAppointmentType} onValueChange={setEditAppointmentType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
                 <SelectTrigger className="mt-1" data-testid="edit-select-appointment-type">
-                  <SelectValue placeholder="Select event type" />
+                  <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select event type"} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
-                  <SelectItem value="procedure">Procedure</SelectItem>
-                  <SelectItem value="test_result">Lab or test</SelectItem>
-                  <SelectItem value="medication">Medication reminder</SelectItem>
-                  <SelectItem value="general_note">Other</SelectItem>
+                  {eventTypes.map((type: any) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              {eventTypesError && (
+                <p className="text-xs text-destructive mt-1">Failed to load event types. Please refresh.</p>
+              )}
             </div>
 
             <div>

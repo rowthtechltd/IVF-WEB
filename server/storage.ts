@@ -19,6 +19,11 @@ import {
   events,
   communityArticles,
   educationalArticles,
+  treatmentTypes,
+  clinics,
+  cycleTypes,
+  eventTypes,
+  milestoneTypes,
   type User,
   type UpsertUser,
   type Cycle,
@@ -48,6 +53,11 @@ import {
   type ForumPost,
   type InsertForumPost,
   type ForumComment,
+  type TreatmentType,
+  type Clinic,
+  type CycleType,
+  type EventType,
+  type MilestoneType,
   type InsertForumComment,
   type ForumPostReaction,
   type InsertForumPostReaction,
@@ -126,6 +136,14 @@ export interface IStorage {
   getMedicationInfoByName(name: string): Promise<MedicationInfo | undefined>;
   createMedicationInfo(info: InsertMedicationInfo): Promise<MedicationInfo>;
   ensureMedicationInfoSeeded(): Promise<void>;
+
+  // Reference data operations
+  getTreatmentTypes(): Promise<TreatmentType[]>;
+  getClinics(): Promise<Clinic[]>;
+  getCycleTypes(): Promise<CycleType[]>;
+  getEventTypes(): Promise<EventType[]>;
+  getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]>;
+  ensureReferenceDataSeeded(): Promise<void>;
 
   // Symptom operations
   getCycleSymptoms(cycleId: string): Promise<Symptom[]>;
@@ -2476,6 +2494,164 @@ export class DatabaseStorage implements IStorage {
       console.error("[Storage] Error seeding educational articles:", error);
       // Don't throw - allow server to continue even if seeding fails
     }
+  }
+
+  // Reference data operations
+  async getTreatmentTypes(): Promise<TreatmentType[]> {
+    return await db
+      .select()
+      .from(treatmentTypes)
+      .where(eq(treatmentTypes.active, true))
+      .orderBy(treatmentTypes.displayOrder, treatmentTypes.label);
+  }
+
+  async getClinics(): Promise<Clinic[]> {
+    return await db
+      .select()
+      .from(clinics)
+      .where(eq(clinics.active, true))
+      .orderBy(clinics.displayOrder, clinics.name);
+  }
+
+  async getCycleTypes(): Promise<CycleType[]> {
+    return await db
+      .select()
+      .from(cycleTypes)
+      .where(eq(cycleTypes.active, true))
+      .orderBy(cycleTypes.displayOrder, cycleTypes.label);
+  }
+
+  async getEventTypes(): Promise<EventType[]> {
+    return await db
+      .select()
+      .from(eventTypes)
+      .where(eq(eventTypes.active, true))
+      .orderBy(eventTypes.displayOrder, eventTypes.label);
+  }
+
+  async getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]> {
+    const query = db
+      .select()
+      .from(milestoneTypes)
+      .where(eq(milestoneTypes.active, true));
+    
+    if (cycleType) {
+      query.where(eq(milestoneTypes.cycleType, cycleType));
+    }
+    
+    return await query.orderBy(milestoneTypes.displayOrder, milestoneTypes.label);
+  }
+
+  async ensureReferenceDataSeeded(): Promise<void> {
+    // Seed treatment types
+    const treatmentTypesData = [
+      { id: "ivf", label: "IVF", description: "In Vitro Fertilization", displayOrder: 1 },
+      { id: "iui", label: "IUI", description: "Intrauterine Insemination", displayOrder: 2 },
+      { id: "fet", label: "Frozen embryo transfer", description: "Frozen Embryo Transfer", displayOrder: 3 },
+      { id: "egg-freezing", label: "Egg freezing", description: "Fertility Preservation", displayOrder: 4 },
+    ];
+
+    for (const item of treatmentTypesData) {
+      try {
+        await db.insert(treatmentTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') { // Ignore unique constraint violations
+          console.error(`[Storage] Error inserting treatment type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed clinics
+    const clinicsData = [
+      { id: "sydney-ivf", name: "Sydney IVF", displayOrder: 1 },
+      { id: "monash-ivf", name: "Monash IVF", displayOrder: 2 },
+      { id: "city-fertility", name: "City Fertility Centre", displayOrder: 3 },
+      { id: "fertility-first", name: "Fertility First", displayOrder: 4 },
+      { id: "genea", name: "Genea", displayOrder: 5 },
+      { id: "virtus-health", name: "Virtus Health", displayOrder: 6 },
+      { id: "adora-fertility", name: "Adora Fertility", displayOrder: 7 },
+      { id: "other", name: "Other", displayOrder: 99 },
+    ];
+
+    for (const item of clinicsData) {
+      try {
+        await db.insert(clinics).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting clinic ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed cycle types
+    const cycleTypesData = [
+      { id: "ivf-fresh", label: "IVF Fresh Cycle", displayOrder: 1 },
+      { id: "ivf-frozen", label: "IVF Frozen Cycle (FET)", displayOrder: 2 },
+      { id: "egg-freezing", label: "Egg Freezing", displayOrder: 3 },
+      { id: "iui", label: "IUI Cycle", displayOrder: 4 },
+      { id: "monitoring", label: "Monitoring Cycle", displayOrder: 5 },
+      { id: "natural", label: "Natural Cycle", displayOrder: 6 },
+    ];
+
+    for (const item of cycleTypesData) {
+      try {
+        await db.insert(cycleTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting cycle type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed event types
+    const eventTypesData = [
+      { id: "doctor_visit", label: "Clinic appointment", displayOrder: 1 },
+      { id: "test_result", label: "Lab or monitoring", displayOrder: 2 },
+      { id: "procedure", label: "Procedure", displayOrder: 3 },
+      { id: "medication", label: "Medication reminder", displayOrder: 4 },
+      { id: "general_note", label: "Other", displayOrder: 5 },
+    ];
+
+    for (const item of eventTypesData) {
+      try {
+        await db.insert(eventTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting event type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed milestone types for different cycle types
+    const milestoneTypesData = [
+      // IVF Fresh
+      { id: "ivf-fresh-stimulation-start", cycleType: "ivf-fresh", label: "Stimulation Started", displayOrder: 1 },
+      { id: "ivf-fresh-trigger-shot", cycleType: "ivf-fresh", label: "Trigger Shot", displayOrder: 2 },
+      { id: "ivf-fresh-egg-collection", cycleType: "ivf-fresh", label: "Egg Collection", displayOrder: 3 },
+      { id: "ivf-fresh-embryo-transfer", cycleType: "ivf-fresh", label: "Embryo Transfer", displayOrder: 4 },
+      // IVF Frozen
+      { id: "ivf-frozen-ultrasound", cycleType: "ivf-frozen", label: "Ultrasound", displayOrder: 1 },
+      { id: "ivf-frozen-monitoring-bloods", cycleType: "ivf-frozen", label: "Monitoring Bloods", displayOrder: 2 },
+      { id: "ivf-frozen-embryo-transfer", cycleType: "ivf-frozen", label: "Embryo Transfer", displayOrder: 3 },
+      { id: "ivf-frozen-beta-test", cycleType: "ivf-frozen", label: "BETA", displayOrder: 4 },
+      { id: "ivf-frozen-other", cycleType: "ivf-frozen", label: "Other", displayOrder: 5 },
+      // IUI
+      { id: "iui-procedure", cycleType: "iui", label: "IUI Procedure", displayOrder: 1 },
+      { id: "iui-beta-test", cycleType: "iui", label: "Beta Test", displayOrder: 2 },
+      { id: "iui-other", cycleType: "iui", label: "Other", displayOrder: 3 },
+    ];
+
+    for (const item of milestoneTypesData) {
+      try {
+        await db.insert(milestoneTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting milestone type ${item.id}:`, error);
+        }
+      }
+    }
+
+    console.log("[Storage] Reference data seeding complete");
   }
 }
 

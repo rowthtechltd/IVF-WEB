@@ -2238,6 +2238,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Reference data routes
+  app.get("/api/reference/treatment-types", async (req, res) => {
+    try {
+      const types = await storage.getTreatmentTypes();
+      res.json(types);
+    } catch (error) {
+      console.error("Error fetching treatment types:", error);
+      res.status(500).json({ message: "Failed to fetch treatment types" });
+    }
+  });
+
+  app.get("/api/reference/clinics", async (req, res) => {
+    try {
+      const clinics = await storage.getClinics();
+      res.json(clinics);
+    } catch (error) {
+      console.error("Error fetching clinics:", error);
+      res.status(500).json({ message: "Failed to fetch clinics" });
+    }
+  });
+
+  app.get("/api/reference/cycle-types", async (req, res) => {
+    try {
+      const types = await storage.getCycleTypes();
+      res.json(types);
+    } catch (error) {
+      console.error("Error fetching cycle types:", error);
+      res.status(500).json({ message: "Failed to fetch cycle types" });
+    }
+  });
+
+  app.get("/api/reference/event-types", async (req, res) => {
+    try {
+      const types = await storage.getEventTypes();
+      res.json(types);
+    } catch (error) {
+      console.error("Error fetching event types:", error);
+      res.status(500).json({ message: "Failed to fetch event types" });
+    }
+  });
+
+  app.get("/api/reference/milestone-types", async (req, res) => {
+    try {
+      const cycleType = req.query.cycleType as string | undefined;
+      const types = await storage.getMilestoneTypes(cycleType);
+      res.json(types);
+    } catch (error) {
+      console.error("Error fetching milestone types:", error);
+      res.status(500).json({ message: "Failed to fetch milestone types" });
+    }
+  });
+
+  // Ensure reference data is seeded on startup
+  storage.ensureReferenceDataSeeded().catch((error) => {
+    console.error("Error seeding reference data:", error);
+  });
+
   console.log("[Routes] All routes registered successfully");
   const httpServer = createServer(app);
   return httpServer;
