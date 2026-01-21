@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -18,12 +17,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Calendar } from "@/components/ui/calendar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy, Droplet, Scan, Scissors, ClipboardList } from "lucide-react";
+import { Calendar as CalendarIcon, Pill, Activity, TestTube, Plus, Clock, Syringe, Target, AlertCircle, CheckCircle2, MapPin, Stethoscope, X, Play, Pause, Info, Lightbulb, FileText, Download, Copy, Droplet, Scan, Scissors, ClipboardList, Trash2, Edit, Pencil } from "lucide-react";
+import HamburgerMenu from "@/components/hamburger-menu";
 import { apiRequest } from "@/lib/queryClient";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import type { Cycle, Medication, Symptom, Appointment, TestResult, Milestone, Event } from "@shared/schema";
-import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay, getLatestActiveMilestone, getMilestoneByType, getStageDetails, getMilestoneSummary } from "@/lib/cycleUtils";
 import { loadMedicationData, getMedicationInfo, getMedicationInfoById, createMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
 
 interface CycleSummaryData {
@@ -170,7 +170,6 @@ export default function Tracking() {
   const [newCycleStartDate, setNewCycleStartDate] = useState("");
   const [newCycleClinic, setNewCycleClinic] = useState("");
   const [newCycleDoctor, setNewCycleDoctor] = useState("");
-  const [newCycleDonorConception, setNewCycleDonorConception] = useState(false);
   const [selectedSymptom, setSelectedSymptom] = useState("");
   const [symptomSeverity, setSymptomSeverity] = useState("");
   const [symptomDuration, setSymptomDuration] = useState("");
@@ -185,14 +184,17 @@ export default function Tracking() {
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [editMilestoneStatus, setEditMilestoneStatus] = useState("");
   const [editMilestoneDate, setEditMilestoneDate] = useState("");
-  const [editMilestoneStartDate, setEditMilestoneStartDate] = useState("");
-  const [editMilestoneEndDate, setEditMilestoneEndDate] = useState("");
   const [editMilestoneNotes, setEditMilestoneNotes] = useState("");
   const [symptomDate, setSymptomDate] = useState<Date>(new Date());
   const [symptomNotes, setSymptomNotes] = useState("");
   const [testDate, setTestDate] = useState<Date>(new Date());
   const [testNotes, setTestNotes] = useState("");
+  const [testName, setTestName] = useState("");
+  const [testValue, setTestValue] = useState("");
+  const [testUnit, setTestUnit] = useState("");
+  const [testReferenceRange, setTestReferenceRange] = useState("");
   const [editingTestResult, setEditingTestResult] = useState<any>(null);
+  const [testToDelete, setTestToDelete] = useState<any>(null);
   const [editTestType, setEditTestType] = useState("");
   const [editTestDate, setEditTestDate] = useState<Date>(new Date());
   const [editTestNotes, setEditTestNotes] = useState("");
@@ -200,6 +202,32 @@ export default function Tracking() {
   const [editTestValue, setEditTestValue] = useState("");
   const [editTestUnit, setEditTestUnit] = useState("");
   const [editTestReferenceRange, setEditTestReferenceRange] = useState("");
+  const [editingSymptom, setEditingSymptom] = useState<Symptom | null>(null);
+  const [symptomToDelete, setSymptomToDelete] = useState<Symptom | null>(null);
+  const [editSymptomType, setEditSymptomType] = useState("");
+  const [editSymptomSeverity, setEditSymptomSeverity] = useState("");
+  const [editSymptomDuration, setEditSymptomDuration] = useState("");
+  const [editSymptomDate, setEditSymptomDate] = useState<Date>(new Date());
+  const [editSymptomNotes, setEditSymptomNotes] = useState("");
+  const [editingMedication, setEditingMedication] = useState<Medication | null>(null);
+  const [medicationToDelete, setMedicationToDelete] = useState<Medication | null>(null);
+  const [editMedicationName, setEditMedicationName] = useState("");
+  const [editMedicationDosage, setEditMedicationDosage] = useState("");
+  const [editMedicationTime, setEditMedicationTime] = useState("");
+  const [editMedicationFrequency, setEditMedicationFrequency] = useState("");
+  const [editMedicationStartDate, setEditMedicationStartDate] = useState<Date>(new Date());
+  const [editMedicationReminder, setEditMedicationReminder] = useState(false);
+  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
+  const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
+  const [editingEvent, setEditingEvent] = useState<any>(null);
+  const [eventToDelete, setEventToDelete] = useState<any>(null);
+  const [editAppointmentTitle, setEditAppointmentTitle] = useState("");
+  const [editAppointmentType, setEditAppointmentType] = useState("");
+  const [editAppointmentDate, setEditAppointmentDate] = useState<Date>(new Date());
+  const [editAppointmentTime, setEditAppointmentTime] = useState("");
+  const [editAppointmentLocation, setEditAppointmentLocation] = useState("");
+  const [editAppointmentDoctorName, setEditAppointmentDoctorName] = useState("");
+  const [editAppointmentNotes, setEditAppointmentNotes] = useState("");
   const [showAddMedication, setShowAddMedication] = useState(false);
   const [medicationSearch, setMedicationSearch] = useState("");
   const [selectedMedicationType, setSelectedMedicationType] = useState("");
@@ -217,9 +245,6 @@ export default function Tracking() {
   const [loggingMedication, setLoggingMedication] = useState<Medication | null>(null);
   const [logDoseDate, setLogDoseDate] = useState<Date>(new Date());
   const [logDoseNotes, setLogDoseNotes] = useState("");
-  const [todaysInsights, setTodaysInsights] = useState<any>(null);
-  const [insightsLoading, setInsightsLoading] = useState(false);
-  const [selectedInsightDate, setSelectedInsightDate] = useState<Date>(new Date());
   const [selectedMedicationInfo, setSelectedMedicationInfo] = useState<MedicationInfo | null>(null);
   const [showMedicationInfo, setShowMedicationInfo] = useState(false);
   const [showCreateMedicationInfo, setShowCreateMedicationInfo] = useState(false);
@@ -253,6 +278,7 @@ export default function Tracking() {
   const [quickEventTime, setQuickEventTime] = useState("");
   const [summaryCycle, setSummaryCycle] = useState<Cycle | null>(null);
   const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "csv" | null>(null);
+  const [cycleToDelete, setCycleToDelete] = useState<Cycle | null>(null);
   const [showCancelCycleDialog, setShowCancelCycleDialog] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [selectedCancelReason, setSelectedCancelReason] = useState<string>("");
@@ -277,15 +303,46 @@ export default function Tracking() {
     try {
       const details = await getMilestoneByName(activeCycle.type, milestone.title);
       if (details) {
-        setSelectedMilestoneDetails(details);
+        // Get milestone summary from Excel data
+        const summary = getMilestoneSummary(
+          activeCycle.type,
+          milestone.type,
+          milestone.title,
+          milestone.type // Use type as potential ID
+        );
+        setSelectedMilestoneDetails({
+          ...details,
+          summary: summary || details.summary,
+        });
         return;
       }
+
+      // Get milestone summary even if full details aren't available
+      const summary = getMilestoneSummary(
+        activeCycle.type,
+        milestone.type,
+        milestone.title,
+        milestone.type
+      );
 
       if (milestone.notes) {
         setSelectedMilestoneDetails({
           name: milestone.title,
+          summary: summary,
           medicalDetails: milestone.notes,
           patientInsights: milestone.notes,
+          tips: [],
+        });
+        return;
+      }
+
+      // If we have a summary but no other details, show at least the summary
+      if (summary) {
+        setSelectedMilestoneDetails({
+          name: milestone.title,
+          summary: summary,
+          medicalDetails: '',
+          patientInsights: '',
           tips: [],
         });
         return;
@@ -424,6 +481,8 @@ export default function Tracking() {
     }
   };
   const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
+  const [currentMilestoneTemplate, setCurrentMilestoneTemplate] = useState<any>(null);
+  const [currentStageDetails, setCurrentStageDetails] = useState<string | null>(null);
   
   const [, setLocation] = useLocation();
 
@@ -673,9 +732,54 @@ export default function Tracking() {
     enabled: !!activeCycle,
   });
 
+  // Create a stable reference for milestones to avoid infinite loops
+  // Only track the parts we care about: IDs, statuses, types, and titles
+  const milestonesKey = useMemo(() => {
+    if (!milestones || milestones.length === 0) return '';
+    return milestones.map(m => `${m.id || ''}:${m.status || ''}:${m.type || ''}:${m.title || ''}`).join('|');
+  }, [milestones]);
+
   const { data: testResults = [] } = useQuery<any[]>({
     queryKey: activeCycle ? [`/api/cycles/${activeCycle.id}/test-results`] : [],
     enabled: !!activeCycle,
+  });
+
+  // Fetch reference data
+  const { data: cycleTypes = [], isLoading: isLoadingCycleTypes, error: cycleTypesError } = useQuery({
+    queryKey: ["/api/reference/cycle-types"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/reference/cycle-types");
+      if (!response.ok) {
+        throw new Error("Failed to fetch cycle types");
+      }
+      return response.json();
+    },
+    retry: 2,
+  });
+
+  const { data: eventTypes = [], isLoading: isLoadingEventTypes, error: eventTypesError } = useQuery({
+    queryKey: ["/api/reference/event-types"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/reference/event-types");
+      if (!response.ok) {
+        throw new Error("Failed to fetch event types");
+      }
+      return response.json();
+    },
+    retry: 2,
+  });
+
+  const { data: milestoneTypes = [], isLoading: isLoadingMilestoneTypes, error: milestoneTypesError } = useQuery({
+    queryKey: ["/api/reference/milestone-types", activeCycle?.type],
+    queryFn: async () => {
+      const response = await apiRequest("GET", `/api/reference/milestone-types${activeCycle?.type ? `?cycleType=${activeCycle.type}` : ''}`);
+      if (!response.ok) {
+        throw new Error("Failed to fetch milestone types");
+      }
+      return response.json();
+    },
+    enabled: !!activeCycle,
+    retry: 2,
   });
 
   const { data: loggedSymptoms = [] } = useQuery<Symptom[]>({
@@ -691,104 +795,101 @@ export default function Tracking() {
     return 'Very Severe';
   };
   
-  // Detect current phase
+  // Detect current phase - prioritize latest active milestone over cycle day
   useEffect(() => {
     if (!activeCycle) return;
     
     const loadCurrentPhase = async () => {
       try {
-        const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-        const phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
+        // First, try to get the latest active milestone (in-progress or completed)
+        const latestActiveMilestone = getLatestActiveMilestone(milestones);
+        
+        let phase: CyclePhase;
+        let milestoneTemplate: any = null;
+        let stageDetails: string | null = null;
+        
+        if (latestActiveMilestone) {
+          // Use milestone-based phase detection
+          // Get the milestone template to find which phase it belongs to
+          milestoneTemplate = await getMilestoneByType(
+            activeCycle.type,
+            latestActiveMilestone.type,
+            latestActiveMilestone.title
+          );
+          
+          if (milestoneTemplate) {
+            // Find the phase that corresponds to this milestone
+            // We'll use the milestone's day to determine phase, but prioritize the milestone status
+            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+            // Use milestone day if available, otherwise use current cycle day
+            const milestoneDay = milestoneTemplate.day || cycleDay;
+            phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
+            
+            // Get stage details from Excel data
+            stageDetails = getStageDetails(
+              activeCycle.type,
+              latestActiveMilestone.type,
+              latestActiveMilestone.title,
+              milestoneDay
+            );
+          } else {
+            // Fallback: use cycle day but with milestone context
+            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+            phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
+            
+            // Try to get stage details from milestone type/title
+            stageDetails = getStageDetails(
+              activeCycle.type,
+              latestActiveMilestone.type,
+              latestActiveMilestone.title,
+              cycleDay
+            );
+          }
+        } else {
+          // No active milestone, use cycle day
+          const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+          phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
+          
+          // Try to get milestone template for current day as fallback
+          const allMilestones = await getMilestonesForCycle(activeCycle.type);
+          milestoneTemplate = await getMilestoneForDay(activeCycle.type, cycleDay, allMilestones);
+          
+          // Get stage details by cycle day
+          if (milestoneTemplate) {
+            stageDetails = getStageDetails(
+              activeCycle.type,
+              milestoneTemplate.name || '',
+              milestoneTemplate.name || '',
+              cycleDay
+            );
+          } else {
+            stageDetails = getStageDetails(activeCycle.type, '', '', cycleDay);
+          }
+        }
+        
         setCurrentPhase(phase);
+        setCurrentMilestoneTemplate(milestoneTemplate);
+        setCurrentStageDetails(stageDetails);
+        
+        // Debug logging
+        if (!stageDetails) {
+          console.log('Stage details not found:', {
+            cycleType: activeCycle.type,
+            latestActiveMilestone: latestActiveMilestone ? {
+              type: latestActiveMilestone.type,
+              title: latestActiveMilestone.title
+            } : null,
+            cycleDay: latestActiveMilestone ? null : Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
+          });
+        }
       } catch (error) {
         console.error('Error detecting current phase:', error);
       }
     };
     
     loadCurrentPhase();
-  }, [activeCycle?.id, milestones?.length]);
+  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, milestonesKey]);
 
-  // Load insights for selected date
-  useEffect(() => {
-    if (!activeCycle) {
-      setTodaysInsights(null);
-      setInsightsLoading(false);
-      return;
-    }
-
-    let isMounted = true;
-    
-    const loadInsights = async () => {
-      try {
-        setInsightsLoading(true);
-        const allMilestones = await getMilestonesForCycle(activeCycle.type);
-        if (!isMounted) return;
-        
-        // Calculate cycle day for selected date
-        const selectedDate = new Date(selectedInsightDate);
-        selectedDate.setHours(0, 0, 0, 0);
-        const cycleStartDate = new Date(activeCycle.startDate);
-        cycleStartDate.setHours(0, 0, 0, 0);
-        
-        // Check if selected date is before cycle start (this causes Day 0 issue)
-        if (selectedDate < cycleStartDate) {
-          if (isMounted) {
-            setTodaysInsights(null);
-            setInsightsLoading(false);
-          }
-          return;
-        }
-        
-        // Calculate cycle day for selected date
-        const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-        const selectedCycleDay = Math.max(diff, 1);
-        
-        // Check if selected date is beyond cycle end (if cycle has end date) or estimated length
-        const estimatedLength = getEstimatedCycleLength(activeCycle.type);
-        if (activeCycle.endDate) {
-          const cycleEndDate = new Date(activeCycle.endDate);
-          cycleEndDate.setHours(0, 0, 0, 0);
-          if (selectedDate > cycleEndDate) {
-            if (isMounted) {
-              setTodaysInsights(null);
-              setInsightsLoading(false);
-            }
-            return;
-          }
-        } else if (estimatedLength && selectedCycleDay > estimatedLength + 7) {
-          // Allow 7 days buffer beyond estimated length
-          if (isMounted) {
-            setTodaysInsights(null);
-            setInsightsLoading(false);
-          }
-          return;
-        }
-        
-        const currentMilestone = await getMilestoneForDay(
-          activeCycle.type,
-          selectedCycleDay,
-          allMilestones
-        );
-
-        if (isMounted) {
-          setTodaysInsights(currentMilestone);
-          setInsightsLoading(false);
-        }
-      } catch (error) {
-        console.error('Error loading insights:', error);
-        if (isMounted) {
-          setTodaysInsights(null);
-          setInsightsLoading(false);
-        }
-      }
-    };
-    
-    loadInsights();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, activeCycle?.endDate, selectedInsightDate]);
 
   const startCycleMutation = useMutation({
     mutationFn: async (data: any) => {
@@ -818,7 +919,6 @@ export default function Tracking() {
       // Reset form
       setNewCycleType("");
       setNewCycleStartDate("");
-      setNewCycleDonorConception(false);
       setNewCycleClinic("");
       setNewCycleDoctor("");
     },
@@ -846,7 +946,7 @@ export default function Tracking() {
       startDate: newCycleStartDate,
       clinic: newCycleClinic,
       doctor: newCycleDoctor,
-      donorConception: newCycleDonorConception,
+      donorConception: false,
     });
   };
 
@@ -908,6 +1008,28 @@ export default function Tracking() {
     });
   };
 
+  const deleteCycleMutation = useMutation({
+    mutationFn: async (cycleId: string) => {
+      await apiRequest("DELETE", `/api/cycles/${cycleId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
+      toast({
+        title: "Cycle deleted",
+        description: "The cycle has been permanently deleted.",
+      });
+      setCycleToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to delete cycle. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const saveSymptomMutation = useMutation({
     mutationFn: async (data: any) => {
       await apiRequest("POST", "/api/symptoms", data);
@@ -930,6 +1052,394 @@ export default function Tracking() {
       toast({
         title: "Error",
         description: error?.message || "Failed to save symptom. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteSymptomMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/symptoms/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "symptoms"] });
+      toast({
+        title: "Symptom deleted",
+        description: "The symptom has been removed.",
+      });
+      setSymptomToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete symptom. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const updateSymptomMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: any }) => {
+      await apiRequest("PATCH", `/api/symptoms/${id}`, data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "symptoms"] });
+      toast({
+        title: "Symptom updated",
+        description: "Your symptom has been updated successfully.",
+      });
+      setEditingSymptom(null);
+      setEditSymptomType("");
+      setEditSymptomSeverity("");
+      setEditSymptomDuration("");
+      setEditSymptomNotes("");
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update symptom. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Helper function to normalize duration/appearance values to match select item values
+  const normalizeDurationValue = (value: string): string => {
+    if (!value) return "";
+    
+    // Normalize: lowercase and replace spaces with hyphens
+    const normalized = value.toLowerCase().trim().replace(/\s+/g, '-');
+    
+    // Map common variations to select values
+    const durationMap: { [key: string]: string } = {
+      // Duration values
+      "few-minutes": "few-minutes",
+      "a-few-minutes": "few-minutes",
+      "30-minutes": "30-minutes",
+      "thirty-minutes": "30-minutes",
+      "1-hour": "1-hour",
+      "one-hour": "1-hour",
+      "few-hours": "few-hours",
+      "a-few-hours": "few-hours",
+      "half-day": "half-day",
+      "all-day": "all-day",
+      // Appearance values
+      "clear": "clear",
+      "white": "white",
+      "yellow": "yellow",
+      "brown": "brown",
+      "green": "green",
+      "light-pink": "light-pink",
+      "red": "red",
+      "dark-red": "dark-red",
+    };
+    
+    // Check if normalized value matches a select value
+    if (durationMap[normalized]) {
+      return durationMap[normalized];
+    }
+    
+    // If not found, try partial matching
+    for (const [key, mappedValue] of Object.entries(durationMap)) {
+      if (normalized.includes(key) || key.includes(normalized)) {
+        return mappedValue;
+      }
+    }
+    
+    // Return normalized value as fallback
+    return normalized;
+  };
+
+  // Helper function to parse symptom data from notes and schema fields
+  const parseSymptomForEdit = (symptom: Symptom) => {
+    let symptomType = "";
+    let severity = "";
+    let duration = "";
+    let userNotes = "";
+
+    // Parse from notes
+    if (symptom.notes) {
+      const notesLines = symptom.notes.split('\n\n');
+      const symptomInfoLine = notesLines.find(line => line.includes('Symptom:'));
+      
+      if (symptomInfoLine) {
+        // Extract symptom name
+        const symptomMatch = symptomInfoLine.match(/Symptom:\s*(.+?)\s*\|/);
+        if (symptomMatch) {
+          const symptomName = symptomMatch[1].toLowerCase().replace(/\s+/g, '-');
+          symptomType = symptomName;
+        }
+        
+        // Extract severity
+        const severityMatch = symptomInfoLine.match(/Severity:\s*(.+?)(?:\s*\||$)/);
+        if (severityMatch) {
+          severity = severityMatch[1].toLowerCase();
+        }
+        
+        // Extract duration or appearance
+        const durationMatch = symptomInfoLine.match(/(?:Duration|Appearance):\s*(.+?)(?:\s*\||$)/);
+        if (durationMatch) {
+          duration = normalizeDurationValue(durationMatch[1]);
+        }
+      }
+      
+      // Get user notes (everything after the symptom info line)
+      const userNotesLines = notesLines.filter(line => !line.includes('Symptom:'));
+      userNotes = userNotesLines.join('\n\n');
+    }
+
+    // If we couldn't parse from notes, try to infer from schema fields
+    if (!symptomType) {
+      if (symptom.bloating) {
+        symptomType = "bloating";
+        severity = getSeverityFromValue(symptom.bloating);
+      } else if (symptom.fatigue) {
+        symptomType = "fatigue";
+        severity = getSeverityFromValue(symptom.fatigue);
+      } else if (symptom.nausea) {
+        symptomType = "nausea";
+        severity = getSeverityFromValue(symptom.nausea);
+      } else if (symptom.headache) {
+        symptomType = "headaches";
+        severity = getSeverityFromValue(symptom.headache);
+      } else if (symptom.moodSwings) {
+        symptomType = "mood-swings";
+        severity = getSeverityFromValue(symptom.moodSwings);
+      }
+    }
+
+    return { symptomType, severity, duration, userNotes };
+  };
+
+  const getSeverityFromValue = (value: number): string => {
+    if (value <= 1) return "mild";
+    if (value <= 2) return "moderate";
+    if (value <= 3) return "severe";
+    return "very-severe";
+  };
+
+  // Populate edit symptom form when dialog opens
+  useEffect(() => {
+    if (editingSymptom) {
+      const parsed = parseSymptomForEdit(editingSymptom);
+      setEditSymptomType(parsed.symptomType);
+      setEditSymptomSeverity(parsed.severity);
+      setEditSymptomDuration(parsed.duration);
+      setEditSymptomNotes(parsed.userNotes);
+      setEditSymptomDate(new Date(editingSymptom.date));
+    }
+  }, [editingSymptom]);
+
+  // Populate edit medication form when dialog opens
+  useEffect(() => {
+    if (editingMedication) {
+      setEditMedicationName(editingMedication.name);
+      setEditMedicationDosage(editingMedication.dosage);
+      setEditMedicationTime(editingMedication.time || "");
+      setEditMedicationFrequency(editingMedication.frequency);
+      const startDateStr = editingMedication.startDate instanceof Date 
+        ? editingMedication.startDate.toISOString().split('T')[0]
+        : editingMedication.startDate;
+      setEditMedicationStartDate(startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date());
+      setEditMedicationReminder(false); // Note: reminder is not stored in medication
+    }
+  }, [editingMedication]);
+
+  // Populate edit appointment form when dialog opens
+  useEffect(() => {
+    if (editingAppointment) {
+      setEditAppointmentTitle(editingAppointment.title);
+      setEditAppointmentType(editingAppointment.type || "");
+      const appointmentDate = new Date(editingAppointment.date);
+      setEditAppointmentDate(appointmentDate);
+      const hours = String(appointmentDate.getHours()).padStart(2, '0');
+      const minutes = String(appointmentDate.getMinutes()).padStart(2, '0');
+      setEditAppointmentTime(`${hours}:${minutes}`);
+      setEditAppointmentLocation(editingAppointment.location || "");
+      setEditAppointmentDoctorName(editingAppointment.doctorName || "");
+      setEditAppointmentNotes(editingAppointment.notes || "");
+    }
+  }, [editingAppointment]);
+
+  // Populate edit event form when editing
+  useEffect(() => {
+    if (editingEvent) {
+      setEventTitle(editingEvent.title);
+      setEventType(editingEvent.eventType || "general_note");
+      setEventDate(new Date(editingEvent.date));
+      setEventTime(editingEvent.time || "");
+      setEventLocation(editingEvent.location || "");
+      setEventNotes(editingEvent.personalNotes || "");
+    }
+  }, [editingEvent]);
+
+  // Populate edit test result form when dialog opens
+  useEffect(() => {
+    if (editingTestResult) {
+      // Map the test type back to the form type
+      let formType = '';
+      if (editingTestResult.type === 'blood') {
+        formType = 'blood-work';
+      } else if (editingTestResult.type === 'ultrasound') {
+        if (editingTestResult.name === 'endometrial_thickness') {
+          formType = 'lining-scan';
+        } else {
+          formType = 'ultrasounds';
+        }
+      } else if (editingTestResult.type === 'procedure' && editingTestResult.name === 'egg_collection') {
+        formType = 'egg-collection';
+      }
+      setEditTestType(formType);
+      setEditTestDate(new Date(editingTestResult.date));
+      setEditTestNotes(editingTestResult.notes || "");
+      setEditTestName(editingTestResult.name || "");
+      setEditTestValue(editingTestResult.value || "");
+      setEditTestUnit(editingTestResult.unit || "");
+      setEditTestReferenceRange(editingTestResult.referenceRange || "");
+    }
+  }, [editingTestResult]);
+
+  const deleteMedicationMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/medications/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "medications"] });
+      toast({
+        title: "Medication deleted",
+        description: "The medication has been removed.",
+      });
+      setMedicationToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete medication. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const updateMedicationMutation = useMutation({
+    mutationFn: async (data: { id: string; data: any }) => {
+      await apiRequest("PATCH", `/api/medications/${data.id}`, data.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "medications"] });
+      toast({
+        title: "Medication updated",
+        description: "Your medication has been updated successfully.",
+      });
+      setEditingMedication(null);
+      setEditMedicationName("");
+      setEditMedicationDosage("");
+      setEditMedicationTime("");
+      setEditMedicationFrequency("");
+      setEditMedicationReminder(false);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update medication. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const updateAppointmentMutation = useMutation({
+    mutationFn: async (data: { id: string; data: any }) => {
+      await apiRequest("PATCH", `/api/appointments/${data.id}`, data.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/appointments/upcoming"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "appointments"] });
+      toast({
+        title: "Appointment updated",
+        description: "Your appointment has been updated successfully.",
+      });
+      setEditingAppointment(null);
+      setEditAppointmentTitle("");
+      setEditAppointmentType("");
+      setEditAppointmentTime("");
+      setEditAppointmentLocation("");
+      setEditAppointmentDoctorName("");
+      setEditAppointmentNotes("");
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update appointment. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteAppointmentMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/appointments/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/appointments/upcoming"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "appointments"] });
+      toast({
+        title: "Appointment deleted",
+        description: "The appointment has been removed.",
+      });
+      setAppointmentToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete appointment. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const updateEventMutation = useMutation({
+    mutationFn: async (data: { id: string; data: any }) => {
+      await apiRequest("PATCH", `/api/events/${data.id}`, data.data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "events"] });
+      toast({
+        title: "Event updated",
+        description: "Your event has been updated successfully.",
+      });
+      setEditingEvent(null);
+      setShowAddEvent(false);
+      setEventTitle("");
+      setEventType("general_note");
+      setEventDate(new Date());
+      setEventTime("");
+      setEventLocation("");
+      setEventNotes("");
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to update event. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteEventMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/events/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cycles", activeCycle?.id, "events"] });
+      toast({
+        title: "Event deleted",
+        description: "The event has been removed.",
+      });
+      setEventToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete event. Please try again.",
         variant: "destructive",
       });
     },
@@ -1297,33 +1807,11 @@ export default function Tracking() {
         return;
       }
 
-      // Validate start date is provided when status is not pending
-      if (editMilestoneStatus !== 'pending' && !editMilestoneStartDate) {
-        toast({
-          title: "Start date required",
-          description: "Please provide the actual start date for this milestone.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      // Validate end date is provided when status is completed or cancelled
-      if ((editMilestoneStatus === 'completed' || editMilestoneStatus === 'cancelled') && !editMilestoneEndDate) {
-        toast({
-          title: "End date required",
-          description: `Please provide the actual end date when ${editMilestoneStatus === 'completed' ? 'completing' : 'cancelling'} a milestone.`,
-          variant: "destructive",
-        });
-        return;
-      }
-
       saveMilestoneMutation.mutate({
         cycleId: activeCycle.id,
         type: editingMilestone.type,
         title: editingMilestone.title,
         date: editMilestoneDate,
-        startDate: editMilestoneStartDate || undefined,
-        endDate: editMilestoneEndDate || undefined,
         notes: editMilestoneNotes,
         status: editMilestoneStatus,
         completed: editMilestoneStatus === "completed",
@@ -1407,6 +1895,10 @@ export default function Tracking() {
       setSelectedTestType("");
       setTestDate(new Date());
       setTestNotes("");
+      setTestName("");
+      setTestValue("");
+      setTestUnit("");
+      setTestReferenceRange("");
     },
     onError: () => {
       toast({
@@ -1443,6 +1935,29 @@ export default function Tracking() {
       toast({
         title: "Error",
         description: "Failed to update test result. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteTestResultMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/test-results/${id}`);
+    },
+    onSuccess: () => {
+      if (activeCycle) {
+        queryClient.invalidateQueries({ queryKey: [`/api/cycles/${activeCycle.id}/test-results`] });
+      }
+      toast({
+        title: "Test result deleted",
+        description: "The test result has been removed.",
+      });
+      setTestToDelete(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error?.message || "Failed to delete test result. Please try again.",
         variant: "destructive",
       });
     },
@@ -1497,35 +2012,17 @@ export default function Tracking() {
     saveTestResultMutation.mutate({
       cycleId: activeCycle.id,
       type: type,
-      name: name,
+      name: testName || name,
       date: formatDateForAPI(testDate),
-      value: testNotes || null,
+      value: testValue || null,
+      unit: testUnit || null,
+      referenceRange: testReferenceRange || null,
       notes: testNotes || null,
     });
   };
 
   const handleEditTestResult = (test: any) => {
     setEditingTestResult(test);
-    // Map the test type back to the form type
-    let formType = '';
-    if (test.type === 'blood') {
-      formType = 'blood-work';
-    } else if (test.type === 'ultrasound') {
-      if (test.name === 'endometrial_thickness') {
-        formType = 'lining-scan';
-      } else {
-        formType = 'ultrasounds';
-      }
-    } else if (test.type === 'procedure' && test.name === 'egg_collection') {
-      formType = 'egg-collection';
-    }
-    setEditTestType(formType);
-    setEditTestDate(new Date(test.date));
-    setEditTestNotes(test.notes || "");
-    setEditTestName(test.name || "");
-    setEditTestValue(test.value || "");
-    setEditTestUnit(test.unit || "");
-    setEditTestReferenceRange(test.referenceRange || "");
   };
 
   const handleUpdateTestResult = () => {
@@ -1581,30 +2078,8 @@ export default function Tracking() {
       return;
     }
 
-    // Validate start date is provided when status is not pending
-    if (editMilestoneStatus !== 'pending' && !editMilestoneStartDate) {
-      toast({
-        title: "Start date required",
-        description: "Please provide the actual start date for this milestone.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Validate end date is provided when status is completed or cancelled
-    if ((editMilestoneStatus === 'completed' || editMilestoneStatus === 'cancelled') && !editMilestoneEndDate) {
-      toast({
-        title: "End date required",
-        description: `Please provide the actual end date when ${editMilestoneStatus === 'completed' ? 'completing' : 'cancelling'} a milestone.`,
-        variant: "destructive",
-      });
-      return;
-    }
-
     updateMilestoneMutation.mutate({
       date: editMilestoneDate,
-      startDate: editMilestoneStartDate || undefined,
-      endDate: editMilestoneEndDate || undefined,
       notes: editMilestoneNotes,
       status: editMilestoneStatus,
       completed: editMilestoneStatus === "completed",
@@ -1798,8 +2273,6 @@ export default function Tracking() {
       setEditingMilestone(existingMilestone);
       setEditMilestoneStatus(existingMilestone.status || "pending");
       setEditMilestoneDate(existingMilestone.date);
-      setEditMilestoneStartDate(existingMilestone.startDate || "");
-      setEditMilestoneEndDate(existingMilestone.endDate || "");
       setEditMilestoneNotes(existingMilestone.notes || "");
     } else {
       // Create new milestone from template
@@ -1949,12 +2422,13 @@ export default function Tracking() {
     <div className="min-h-screen bg-background pb-20">
       {/* Header */}
       <div className="px-6 pt-8 pb-6">
-        <Card className="rounded-2xl p-5 shadow-sm" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+        <Card className="rounded-2xl p-5 shadow-sm relative" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+          <HamburgerMenu className="absolute top-5 right-3 text-white hover:bg-white/10" />
           <div className="text-center">
-            <h1 className="text-xl font-bold text-foreground mb-1" data-testid="header-title">
+            <h1 className="text-xl font-bold text-white mb-1" data-testid="header-title">
               Track Your Journey
             </h1>
-            <p className="text-sm text-muted-foreground" data-testid="header-subtitle">
+            <p className="text-sm text-white/80" data-testid="header-subtitle">
               Log medications, symptoms & test results
             </p>
           </div>
@@ -2013,65 +2487,26 @@ export default function Tracking() {
                   </div>
                 </div>
                 
-                {lastCompletedCycle && (
-                  <div className="p-4 mb-4 border border-dashed border-border rounded-xl bg-muted/40">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-foreground">
-                          Last cycle summary ready
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {lastCompletedCycle.type.toUpperCase()} • Ended {formatDisplayDate(lastCompletedCycle.endDate || lastCompletedCycle.updatedAt || lastCompletedCycle.startDate)}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button 
-                          size="sm" 
-                          variant="secondary" 
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (lastCompletedCycle) {
-                              handleOpenSummary(lastCompletedCycle);
-                            }
-                          }}
-                          data-testid="button-view-last-cycle-summary"
-                        >
-                          <FileText size={14} className="mr-1" />
-                          View summary
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleDownloadSummary("pdf", lastCompletedCycle)}
-                          disabled={downloadingFormat === "pdf"}
-                        >
-                          <Download size={14} className="mr-1" />
-                          {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                
                 <div className="space-y-4">
                   <div>
                     <Label htmlFor="cycle-type" className="text-sm font-medium text-foreground">
                       Cycle Type
                     </Label>
-                    <Select value={newCycleType} onValueChange={setNewCycleType}>
+                    <Select value={newCycleType} onValueChange={setNewCycleType} disabled={isLoadingCycleTypes || cycleTypes.length === 0}>
                       <SelectTrigger className="mt-1" data-testid="select-cycle-type">
-                        <SelectValue placeholder="Select cycle type" />
+                        <SelectValue placeholder={isLoadingCycleTypes ? "Loading..." : cycleTypes.length === 0 ? "No cycle types available" : "Select cycle type"} />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ivf-fresh">IVF Fresh Cycle</SelectItem>
-                        <SelectItem value="ivf-frozen">IVF Frozen Cycle (FET)</SelectItem>
-                        <SelectItem value="egg-freezing">Egg Freezing</SelectItem>
-                        <SelectItem value="iui">IUI Cycle</SelectItem>
-                        <SelectItem value="monitoring">Monitoring Cycle</SelectItem>
-                        <SelectItem value="natural">Natural Cycle</SelectItem>
+                        {cycleTypes.map((type: any) => (
+                          <SelectItem key={type.id} value={type.id}>
+                            {type.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    {cycleTypesError && (
+                      <p className="text-xs text-destructive mt-1">Failed to load cycle types. Please refresh.</p>
+                    )}
                   </div>
                   
                   <div>
@@ -2116,28 +2551,6 @@ export default function Tracking() {
                     />
                   </div>
 
-                  <div className="flex items-center space-x-2 p-4 rounded-lg border bg-muted/50">
-                    <Checkbox
-                      id="donor-conception"
-                      checked={newCycleDonorConception}
-                      onCheckedChange={(checked) => setNewCycleDonorConception(checked === true)}
-                      data-testid="checkbox-donor-conception"
-                    />
-                    <Label
-                      htmlFor="donor-conception"
-                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
-                    >
-                      Donor Conception Cycle
-                    </Label>
-                  </div>
-                  {newCycleDonorConception && (
-                    <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
-                      <p className="text-xs text-blue-800">
-                        <strong>Note:</strong> Donor conception cycles include additional milestones for counselling, 
-                        donor screening, and legal checks before the cycle begins.
-                      </p>
-                    </div>
-                  )}
                   
                   <Button
                     onClick={handleStartCycle}
@@ -2149,92 +2562,6 @@ export default function Tracking() {
                   </Button>
                 </div>
               </Card>
-
-              {/* Closed/Complete Cycles Summary Export */}
-              {completedOrCancelledCycles.length > 0 && (
-                <Card className="rounded-2xl p-6 shadow-sm">
-                  <div className="flex items-center space-x-3 mb-4">
-                    <FileText className="text-foreground" size={20} />
-                    <div>
-                      <h3 className="font-semibold text-foreground" data-testid="closed-cycles-summary-title">
-                        Closed/Complete Cycles Summary
-                      </h3>
-                      <p className="text-sm text-muted-foreground" data-testid="closed-cycles-summary-subtitle">
-                        Export summary data for completed or cancelled cycles
-                      </p>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-3">
-                    {completedOrCancelledCycles.map((cycle) => (
-                      <div 
-                        key={cycle.id}
-                        className="p-4 border border-border rounded-xl bg-muted/30 hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-1">
-                              <p className="text-sm font-medium text-foreground">
-                                {cycle.type === 'ivf-fresh' ? 'IVF Fresh Cycle' : 
-                                 cycle.type === 'ivf-frozen' ? 'Frozen Embryo Transfer' :
-                                 cycle.type === 'iui' ? 'IUI Cycle' :
-                                 cycle.type === 'monitoring' ? 'Monitoring Cycle' : 
-                                 cycle.type === 'natural' ? 'Natural Cycle' : cycle.type}
-                              </p>
-                              <Badge 
-                                variant={cycle.status === 'completed' ? 'default' : 'destructive'}
-                                className="text-xs"
-                              >
-                                {cycle.status === 'completed' ? 'Completed' : 'Cancelled'}
-                              </Badge>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Started {formatDisplayDate(cycle.startDate)} • 
-                              {cycle.endDate ? ` Ended ${formatDisplayDate(cycle.endDate)}` : 
-                               cycle.updatedAt ? ` Updated ${formatDisplayDate(cycle.updatedAt)}` : ''}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button 
-                              size="sm" 
-                              variant="secondary" 
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleOpenSummary(cycle);
-                              }}
-                              data-testid={`button-view-summary-${cycle.id}`}
-                            >
-                              <FileText size={14} className="mr-1" />
-                              View
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleDownloadSummary("pdf", cycle)}
-                              disabled={downloadingFormat === "pdf"}
-                              data-testid={`button-download-pdf-${cycle.id}`}
-                            >
-                              <Download size={14} className="mr-1" />
-                              {downloadingFormat === "pdf" ? "Preparing..." : "PDF"}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleDownloadSummary("csv", cycle)}
-                              disabled={downloadingFormat === "csv"}
-                              data-testid={`button-download-csv-${cycle.id}`}
-                            >
-                              <Download size={14} className="mr-1" />
-                              {downloadingFormat === "csv" ? "Preparing..." : "CSV"}
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </Card>
-              )}
               </>
             ) : (
               /* Detailed Cycle Status View */
@@ -2325,6 +2652,20 @@ export default function Tracking() {
                       <p className="text-sm text-muted-foreground mb-3" data-testid="phase-description-tracking">
                         {currentPhase.description}
                       </p>
+                      
+                      {/* Stage Details */}
+                      {currentStageDetails && (
+                        <div className="mb-3">
+                          <h5 className="font-medium text-foreground mb-2 flex items-center space-x-2 text-sm">
+                            <ClipboardList size={14} className="text-sky-500" />
+                            <span>Stage Details</span>
+                          </h5>
+                          <div className="text-xs text-muted-foreground whitespace-pre-line" data-testid="stage-details">
+                            {currentStageDetails}
+                          </div>
+                        </div>
+                      )}
+                      
                       {currentPhase.tips && currentPhase.tips.length > 0 && (
                         <div className="space-y-1.5">
                           {currentPhase.tips.slice(0, 3).map((tip, index) => (
@@ -2339,167 +2680,6 @@ export default function Tracking() {
                       )}
                     </div>
                   )}
-
-                  {/* Insights Section */}
-                  <Card className="rounded-2xl p-6 shadow-sm mt-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center space-x-3">
-                        <Lightbulb className="text-primary" size={24} />
-                        <h3 className="font-semibold text-foreground" data-testid="insights-title">
-                          Insights
-                        </h3>
-                      </div>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" size="sm" className="text-xs">
-                            <CalendarIcon size={14} className="mr-1" />
-                            {selectedInsightDate.toLocaleDateString('en-AU')}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="end">
-                          <Calendar
-                            mode="single"
-                            selected={selectedInsightDate}
-                            onSelect={(date) => date && setSelectedInsightDate(date)}
-                            initialFocus
-                            weekStartsOn={1}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                    
-                    {(() => {
-                      const selectedDate = new Date(selectedInsightDate);
-                      selectedDate.setHours(0, 0, 0, 0);
-                      const cycleStartDate = new Date(activeCycle.startDate);
-                      cycleStartDate.setHours(0, 0, 0, 0);
-                      const estimatedLength = getEstimatedCycleLength(activeCycle.type);
-                      
-                      // Check if date is before cycle start (this causes Day 0 issue)
-                      const isBeforeCycle = selectedDate < cycleStartDate;
-                      
-                      // Check if date is after cycle end
-                      let isAfterCycle = false;
-                      if (activeCycle.endDate) {
-                        const cycleEndDate = new Date(activeCycle.endDate);
-                        cycleEndDate.setHours(0, 0, 0, 0);
-                        isAfterCycle = selectedDate > cycleEndDate;
-                      } else if (estimatedLength) {
-                        const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                        isAfterCycle = diff > estimatedLength + 7; // 7 days buffer
-                      }
-                      
-                      if (isBeforeCycle) {
-                        return (
-                          <div className="text-center py-6">
-                            <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                            <p className="text-sm text-muted-foreground" data-testid="insights-before-cycle-message">
-                              Insights are only available from the cycle start date ({new Date(activeCycle.startDate).toLocaleDateString('en-AU')}). Please select a date within your cycle range.
-                            </p>
-                          </div>
-                        );
-                      }
-                      
-                      if (isAfterCycle) {
-                        const endDateText = activeCycle.endDate 
-                          ? new Date(activeCycle.endDate).toLocaleDateString('en-AU')
-                          : `approximately ${estimatedLength} days from cycle start`;
-                        return (
-                          <div className="text-center py-6">
-                            <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                            <p className="text-sm text-muted-foreground" data-testid="insights-after-cycle-message">
-                              Insights are only available up to the cycle end date ({endDateText}). Please select a date within your cycle range.
-                            </p>
-                          </div>
-                        );
-                      }
-                      
-                      if (insightsLoading) {
-                        return (
-                          <p className="text-sm text-muted-foreground" data-testid="insights-loading">
-                            Loading insights for your current cycle stage...
-                          </p>
-                        );
-                      }
-                      
-                      if (todaysInsights) {
-                        return (
-                          <>
-                            <div className="flex flex-wrap gap-2 mb-4">
-                              <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
-                                {todaysInsights.name}
-                              </span>
-                              {todaysInsights.dayLabel && (
-                                <Badge variant="outline" className="text-xs px-2 py-0.5">
-                                  {todaysInsights.dayLabel}
-                                </Badge>
-                              )}
-                            </div>
-                            {/* Medical Details */}
-                            <div className="mb-4">
-                              <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
-                                <Stethoscope size={14} className="text-primary" />
-                                <span>Medical Information</span>
-                              </h4>
-                              <p className="text-sm text-muted-foreground" data-testid="insights-medical">
-                                {todaysInsights.medicalDetails}
-                              </p>
-                            </div>
-
-                            {/* Monitoring Procedures */}
-                            {todaysInsights.monitoringProcedures && (
-                              <div className="mb-4">
-                                <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
-                                  <ClipboardList size={14} className="text-sky-500" />
-                                  <span>Monitoring & Procedures</span>
-                                </h4>
-                                <p className="text-sm text-muted-foreground" data-testid="insights-monitoring">
-                                  {todaysInsights.monitoringProcedures}
-                                </p>
-                              </div>
-                            )}
-                            
-                            {/* Patient Insights */}
-                            <div className="mb-4">
-                              <h4 className="font-medium text-foreground mb-2 flex items-center space-x-2">
-                                <Activity size={14} className="text-blue-500" />
-                                <span>What to Expect</span>
-                              </h4>
-                              <p className="text-sm text-muted-foreground" data-testid="insights-patient">
-                                {todaysInsights.patientInsights}
-                              </p>
-                            </div>
-                            
-                            {/* Tips */}
-                            {todaysInsights.tips && todaysInsights.tips.length > 0 && (
-                              <div>
-                                <h4 className="font-medium text-foreground mb-3 flex items-center space-x-2">
-                                  <Lightbulb size={14} className="text-yellow-500" />
-                                  <span>Today's Tips</span>
-                                </h4>
-                                <ul className="space-y-2">
-                                  {todaysInsights.tips.map((tip: string, index: number) => (
-                                    <li key={index} className="flex items-start space-x-2">
-                                      <div className="w-1.5 h-1.5 bg-primary rounded-full mt-2 flex-shrink-0"></div>
-                                      <span className="text-sm text-muted-foreground" data-testid={`suggestion-${index}`}>
-                                        {tip}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </>
-                        );
-                      }
-                      
-                      return (
-                        <p className="text-sm text-muted-foreground" data-testid="insights-no-data">
-                          No insights available for the selected date.
-                        </p>
-                      );
-                    })()}
-                  </Card>
 
                   {/* Clinic & Doctor Info */}
                   <div className="grid grid-cols-2 gap-4 mb-4 px-3 py-2">
@@ -2580,77 +2760,23 @@ export default function Tracking() {
                         </div>
                         <div>
                           <Label className="text-sm font-medium text-foreground">
-                            Expected Date <span className="text-red-500">*</span>
+                            Date <span className="text-red-500">*</span>
                           </Label>
                           <Input
                             type="date"
                             value={editMilestoneDate}
                             onChange={(e) => setEditMilestoneDate(e.target.value)}
                             className={`mt-1 ${!editMilestoneDate ? 'border-red-500' : ''}`}
-                            data-testid="input-milestone-expected-date"
+                            data-testid="input-milestone-date"
                             required
                           />
                           {!editMilestoneDate && (
                             <p className="text-xs text-red-500 mt-1">
-                              Expected Date is required.
+                              Date is required.
                             </p>
                           )}
                         </div>
                       </div>
-                      
-                      {/* Show Start Date when status is not pending */}
-                      {editMilestoneStatus && editMilestoneStatus !== 'pending' && (
-                        <div>
-                          <Label className="text-sm font-medium text-foreground">
-                            Actual Start Date <span className="text-red-500">*</span>
-                          </Label>
-                          <Input
-                            type="date"
-                            value={editMilestoneStartDate}
-                            onChange={(e) => setEditMilestoneStartDate(e.target.value)}
-                            className={`mt-1 ${editMilestoneStatus !== 'pending' && !editMilestoneStartDate ? 'border-red-500' : ''}`}
-                            data-testid="input-milestone-start-date"
-                            required={editMilestoneStatus !== 'pending'}
-                          />
-                          {editMilestoneStatus !== 'pending' && !editMilestoneStartDate && (
-                            <p className="text-xs text-red-500 mt-1">
-                              Actual Start Date is required when status is {editMilestoneStatus === 'completed' ? 'completed' : editMilestoneStatus === 'in-progress' ? 'in-progress' : 'not pending'}.
-                            </p>
-                          )}
-                          {editMilestoneStartDate && (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              When did you start this milestone?
-                            </p>
-                          )}
-                        </div>
-                      )}
-                      
-                      {/* Show End Date when status is completed or cancelled */}
-                      {(editMilestoneStatus === 'completed' || editMilestoneStatus === 'cancelled') && (
-                        <div>
-                          <Label className="text-sm font-medium text-foreground">
-                            Actual End Date <span className="text-red-500">*</span>
-                          </Label>
-                          <Input
-                            type="date"
-                            value={editMilestoneEndDate}
-                            onChange={(e) => setEditMilestoneEndDate(e.target.value)}
-                            className={`mt-1 ${!editMilestoneEndDate ? 'border-red-500' : ''}`}
-                            data-testid="input-milestone-end-date"
-                            required
-                          />
-                          {!editMilestoneEndDate && (
-                            <p className="text-xs text-red-500 mt-1">
-                              Actual End Date is required when {editMilestoneStatus === 'completed' ? 'completing' : 'cancelling'} a milestone.
-                            </p>
-                          )}
-                          {editMilestoneEndDate && (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              When did you {editMilestoneStatus === 'completed' ? 'complete' : 'cancel'} this milestone?
-                            </p>
-                          )}
-                        </div>
-                      )}
                       
                       <div>
                         <Label className="text-sm font-medium text-foreground">Notes (optional)</Label>
@@ -2702,16 +2828,31 @@ export default function Tracking() {
                     </DialogHeader>
                     {selectedMilestoneDetails && (
                       <div className="space-y-4 py-4">
-                        {/* Medical Details */}
-                        <div className="space-y-2">
-                          <div className="flex items-center space-x-2">
-                            <Stethoscope size={16} className="text-primary" />
-                            <h4 className="font-medium text-foreground">Medical Details</h4>
+                        {/* Milestone Summary */}
+                        {selectedMilestoneDetails.summary && (
+                          <div className="space-y-2">
+                            <div className="flex items-center space-x-2">
+                              <FileText size={16} className="text-primary" />
+                              <h4 className="font-medium text-foreground">Summary</h4>
+                            </div>
+                            <p className="text-sm text-muted-foreground pl-6">
+                              {selectedMilestoneDetails.summary}
+                            </p>
                           </div>
-                          <p className="text-sm text-muted-foreground pl-6">
-                            {selectedMilestoneDetails.medicalDetails}
-                          </p>
-                        </div>
+                        )}
+                        
+                        {/* Medical Details */}
+                        {selectedMilestoneDetails.medicalDetails && (
+                          <div className="space-y-2">
+                            <div className="flex items-center space-x-2">
+                              <Stethoscope size={16} className="text-primary" />
+                              <h4 className="font-medium text-foreground">Medical Details</h4>
+                            </div>
+                            <p className="text-sm text-muted-foreground pl-6">
+                              {selectedMilestoneDetails.medicalDetails}
+                            </p>
+                          </div>
+                        )}
                         
                         {/* Patient Insights */}
                         <div className="space-y-2">
@@ -2761,16 +2902,16 @@ export default function Tracking() {
                     <div className="space-y-4 py-2">
                       <div>
                         <Label className="text-sm font-medium text-foreground">Reminder Type</Label>
-                        <Select value={quickEventType} onValueChange={setQuickEventType}>
+                        <Select value={quickEventType} onValueChange={setQuickEventType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
                           <SelectTrigger className="mt-1">
-                            <SelectValue placeholder="Select reminder type" />
+                            <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select reminder type"} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
-                            <SelectItem value="test_result">Lab or monitoring</SelectItem>
-                            <SelectItem value="procedure">Procedure</SelectItem>
-                            <SelectItem value="medication">Medication reminder</SelectItem>
-                            <SelectItem value="general_note">Other</SelectItem>
+                            {eventTypes.map((type: any) => (
+                              <SelectItem key={type.id} value={type.id}>
+                                {type.label}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>
@@ -2884,39 +3025,26 @@ export default function Tracking() {
                         <Label htmlFor="milestone-type" className="text-sm font-medium text-foreground">
                           Milestone Type <span className="text-red-500">*</span>
                         </Label>
-                        <Select value={milestoneType} onValueChange={setMilestoneType}>
+                        <Select value={milestoneType} onValueChange={setMilestoneType} disabled={isLoadingMilestoneTypes || milestoneTypes.length === 0}>
                           <SelectTrigger className="mt-1" data-testid="select-milestone-type">
-                            <SelectValue placeholder="Select milestone" />
+                            <SelectValue placeholder={isLoadingMilestoneTypes ? "Loading..." : milestoneTypes.length === 0 ? "No milestones available" : "Select milestone"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {activeCycle?.type === 'ivf-fresh' && (
-                              <>
-                                <SelectItem value="stimulation-start">Stimulation Started</SelectItem>
-                                <SelectItem value="trigger-shot">Trigger Shot</SelectItem>
-                                <SelectItem value="egg-collection">Egg Collection</SelectItem>
-                                <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
-                              </>
-                            )}
-                            {(activeCycle?.type === 'ivf-frozen' || activeCycle?.type === 'fet') && (
-                              <>
-                                <SelectItem value="ultrasound">Ultrasound</SelectItem>
-                                <SelectItem value="monitoring-bloods">Monitoring Bloods</SelectItem>
-                                <SelectItem value="embryo-transfer">Embryo Transfer</SelectItem>
-                                <SelectItem value="beta-test">BETA</SelectItem>
-                                <SelectItem value="other">Other</SelectItem>
-                              </>
-                            )}
-                            {activeCycle?.type === 'iui' && (
-                              <SelectItem value="iui-procedure">IUI Procedure</SelectItem>
-                            )}
-                            {activeCycle?.type !== 'ivf-frozen' && (
-                              <>
-                                <SelectItem value="beta-test">Beta Test</SelectItem>
-                                <SelectItem value="other">Other</SelectItem>
-                              </>
-                            )}
+                            {milestoneTypes
+                              .filter((type: any) => type.cycleType === activeCycle?.type)
+                              .map((type: any) => (
+                                <SelectItem key={type.id} value={type.id}>
+                                  {type.label}
+                                </SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
+                        {milestoneTypesError && (
+                          <p className="text-xs text-destructive mt-1">Failed to load milestone types. Please refresh.</p>
+                        )}
+                        {!isLoadingMilestoneTypes && milestoneTypes.length > 0 && milestoneTypes.filter((type: any) => type.cycleType === activeCycle?.type).length === 0 && (
+                          <p className="text-xs text-muted-foreground mt-1">No milestones available for this cycle type.</p>
+                        )}
                       </div>
                       
                       <div>
@@ -3027,7 +3155,7 @@ export default function Tracking() {
 
                       <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl">
                         <h4 className="font-medium text-foreground mb-2" data-testid="generate-summary-title">
-                          End-of-Cycle Summary & Export
+                          Cycle Summary & Export
                         </h4>
                         <p className="text-sm text-muted-foreground mb-4">
                           Compile medications, labs, symptoms, milestones, and appointments into a doctor-ready summary.
@@ -3171,6 +3299,20 @@ export default function Tracking() {
                                 )
                               )}
                             </p>
+                            {/* Milestone Summary */}
+                            {(() => {
+                              const summary = getMilestoneSummary(
+                                activeCycle.type,
+                                milestone.type,
+                                milestone.title,
+                                milestone.type
+                              );
+                              return summary ? (
+                                <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+                                  {summary}
+                                </p>
+                              ) : null;
+                            })()}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
@@ -3523,6 +3665,103 @@ export default function Tracking() {
                 </Card>
               </>
             )}
+            {/* Closed/Complete Cycles Summary Export - Always visible at bottom */}
+            {completedOrCancelledCycles.length > 0 && (
+              <Card className="rounded-2xl p-6 shadow-sm">
+                <div className="flex items-center space-x-3 mb-4">
+                  <FileText className="text-foreground" size={20} />
+                  <div>
+                    <h3 className="font-semibold text-foreground" data-testid="closed-cycles-summary-title">
+                      Closed/Complete Cycles Summary
+                    </h3>
+                    <p className="text-sm text-muted-foreground" data-testid="closed-cycles-summary-subtitle">
+                      Export summary data for completed or cancelled cycles
+                    </p>
+                  </div>
+                </div>
+                
+                <div className="space-y-3">
+                  {completedOrCancelledCycles.map((cycle) => (
+                    <div 
+                      key={cycle.id}
+                      className="p-4 border border-border rounded-xl bg-muted/30 hover:bg-muted/50 transition-colors relative"
+                    >
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="absolute top-2 left-2 h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 z-10"
+                        onClick={() => setCycleToDelete(cycle)}
+                        data-testid={`button-delete-cycle-${cycle.id}`}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                      <div className="flex flex-col gap-3 pl-10">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1 flex-wrap">
+                            <p className="text-sm font-medium text-foreground">
+                              {cycle.type === 'ivf-fresh' ? 'IVF Fresh Cycle' : 
+                               cycle.type === 'ivf-frozen' ? 'Frozen Embryo Transfer' :
+                               cycle.type === 'iui' ? 'IUI Cycle' :
+                               cycle.type === 'monitoring' ? 'Monitoring Cycle' : 
+                               cycle.type === 'natural' ? 'Natural Cycle' : cycle.type}
+                            </p>
+                            <Badge 
+                              variant={cycle.status === 'completed' ? 'default' : 'destructive'}
+                              className="text-xs shrink-0"
+                            >
+                              {cycle.status === 'completed' ? 'Completed' : 'Cancelled'}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Started {formatDisplayDate(cycle.startDate)} • 
+                            {cycle.endDate ? ` Ended ${formatDisplayDate(cycle.endDate)}` : 
+                             cycle.updatedAt ? ` Updated ${formatDisplayDate(cycle.updatedAt)}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 w-full">
+                          <Button 
+                            size="sm" 
+                            variant="secondary" 
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleOpenSummary(cycle);
+                            }}
+                            data-testid={`button-view-summary-${cycle.id}`}
+                            className="flex-1 sm:flex-initial"
+                          >
+                            <FileText size={14} className="mr-1" />
+                            View
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadSummary("pdf", cycle)}
+                            disabled={downloadingFormat === "pdf"}
+                            data-testid={`button-download-pdf-${cycle.id}`}
+                            className="flex-1 sm:flex-initial"
+                          >
+                            <Download size={14} className="mr-1" />
+                            {downloadingFormat === "pdf" ? "Preparing..." : "PDF"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadSummary("csv", cycle)}
+                            disabled={downloadingFormat === "csv"}
+                            data-testid={`button-download-csv-${cycle.id}`}
+                            className="flex-1 sm:flex-initial"
+                          >
+                            <Download size={14} className="mr-1" />
+                            {downloadingFormat === "csv" ? "Preparing..." : "CSV"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
           </TabsContent>
           
           {/* Medications Tab */}
@@ -3559,10 +3798,30 @@ export default function Tracking() {
                   {todaysMedications.map((medication) => (
                     <div key={medication.id} className="border border-border rounded-xl p-4">
                       <div className="flex items-center justify-between mb-3">
-                        <div>
-                          <h4 className="font-medium text-foreground" data-testid={`medication-name-${medication.id}`}>
-                            {medication.name}
-                          </h4>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <h4 className="font-medium text-foreground" data-testid={`medication-name-${medication.id}`}>
+                              {medication.name}
+                            </h4>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 p-0 text-muted-foreground hover:text-primary"
+                              onClick={() => setEditingMedication(medication)}
+                              data-testid={`edit-medication-today-${medication.id}`}
+                            >
+                              <Pencil size={12} />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                              onClick={() => setMedicationToDelete(medication)}
+                              data-testid={`delete-medication-today-${medication.id}`}
+                            >
+                              <Trash2 size={12} />
+                            </Button>
+                          </div>
                           <div className="text-sm text-muted-foreground space-y-1">
                             <p data-testid={`medication-dosage-${medication.id}`}>
                               {medication.dosage}
@@ -3631,10 +3890,32 @@ export default function Tracking() {
                     <div key={medication.id} className="border border-border rounded-xl p-4">
                       <div className="flex justify-between items-start mb-2">
                         <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <div className="flex items-center gap-2 flex-1">
+                              <h4 className="font-medium text-foreground" data-testid={`history-med-name-${medication.id}`}>
+                                {medication.name}
+                              </h4>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                              onClick={() => setEditingMedication(medication)}
+                              data-testid={`edit-medication-${medication.id}`}
+                            >
+                              <Pencil size={14} />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                              onClick={() => setMedicationToDelete(medication)}
+                              data-testid={`delete-medication-${medication.id}`}
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          </div>
                           <div className="flex items-center gap-2">
-                            <h4 className="font-medium text-foreground" data-testid={`history-med-name-${medication.id}`}>
-                              {medication.name}
-                            </h4>
                             <Button
                               variant="ghost"
                               size="sm"
@@ -5172,6 +5453,26 @@ export default function Tracking() {
                       >
                         <div className="flex justify-between items-start mb-3">
                           <div className="flex-1">
+                            <div className="flex items-center justify-end gap-2 mb-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                  onClick={() => setEditingSymptom(symptom)}
+                                  data-testid={`edit-symptom-${symptom.id}`}
+                                >
+                                  <Pencil size={14} />
+                                </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => setSymptomToDelete(symptom)}
+                                data-testid={`delete-symptom-${symptom.id}`}
+                              >
+                                <Trash2 size={14} />
+                              </Button>
+                            </div>
                             <div className="flex items-center gap-2 mb-2">
                               <div className="flex items-center gap-2 px-2.5 py-1 rounded-full border border-border bg-white text-sm text-foreground shadow-xs" data-testid={`symptom-date-${symptom.id}`}>
                                 <CalendarIcon className="h-4 w-4 text-primary" />
@@ -5188,7 +5489,7 @@ export default function Tracking() {
                                 <div key={index} className="flex items-center gap-3 text-sm">
                                   <span className="font-medium text-foreground">{s.name}</span>
                                   <span className="text-muted-foreground">
-                                    {s.severity} {s.value > 0 && `(${s.value}/5)`}
+                                    {s.severity}
                                   </span>
                                   {s.duration && (
                                     <span className="text-muted-foreground text-xs">
@@ -5324,28 +5625,90 @@ export default function Tracking() {
                     )}
 
                     {selectedTestType && (
-                      <div className="space-y-2">
-                        <Label htmlFor="test-notes" className="text-sm font-medium text-foreground">
-                          Notes {selectedTestType === 'lining-scan' && <span className="text-muted-foreground font-normal text-xs">(include thickness measurement in mm)</span>}
-                        </Label>
-                        <Textarea
-                          id="test-notes"
-                          placeholder={
-                            selectedTestType === 'blood-work' 
-                              ? 'Enter details about your blood work results...' 
-                              : selectedTestType === 'ultrasounds' 
-                              ? 'Enter details about your ultrasound findings...' 
-                              : selectedTestType === 'lining-scan'
-                              ? 'Enter lining thickness (mm) and other details...'
-                              : 'Enter details about your egg collection procedure...'
-                          }
-                          value={testNotes}
-                          onChange={(e) => setTestNotes(e.target.value)}
-                          className="min-h-[100px] resize-none"
-                          rows={4}
-                          data-testid="textarea-test-notes"
-                        />
-                      </div>
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="test-name" className="text-sm font-medium text-foreground">
+                              Test Name
+                            </Label>
+                            <Input
+                              id="test-name"
+                              value={testName}
+                              onChange={(e) => setTestName(e.target.value)}
+                              placeholder="e.g., hCG, Estradiol"
+                              className="h-11"
+                              data-testid="input-test-name"
+                            />
+                          </div>
+                          
+                          <div className="space-y-2">
+                            <Label htmlFor="test-value" className="text-sm font-medium text-foreground">
+                              Value
+                            </Label>
+                            <Input
+                              id="test-value"
+                              value={testValue}
+                              onChange={(e) => setTestValue(e.target.value)}
+                              placeholder="e.g., 150"
+                              className="h-11"
+                              data-testid="input-test-value"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="test-unit" className="text-sm font-medium text-foreground">
+                              Unit
+                            </Label>
+                            <Input
+                              id="test-unit"
+                              value={testUnit}
+                              onChange={(e) => setTestUnit(e.target.value)}
+                              placeholder="e.g., mIU/mL, pg/mL"
+                              className="h-11"
+                              data-testid="input-test-unit"
+                            />
+                          </div>
+                          
+                          <div className="space-y-2">
+                            <Label htmlFor="test-reference" className="text-sm font-medium text-foreground">
+                              Reference Range
+                            </Label>
+                            <Input
+                              id="test-reference"
+                              value={testReferenceRange}
+                              onChange={(e) => setTestReferenceRange(e.target.value)}
+                              placeholder="e.g., 0-5 mIU/mL"
+                              className="h-11"
+                              data-testid="input-test-reference"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="test-notes" className="text-sm font-medium text-foreground">
+                            Notes {selectedTestType === 'lining-scan' && <span className="text-muted-foreground font-normal text-xs">(include thickness measurement in mm)</span>}
+                          </Label>
+                          <Textarea
+                            id="test-notes"
+                            placeholder={
+                              selectedTestType === 'blood-work' 
+                                ? 'Enter details about your blood work results...' 
+                                : selectedTestType === 'ultrasounds' 
+                                ? 'Enter details about your ultrasound findings...' 
+                                : selectedTestType === 'lining-scan'
+                                ? 'Enter lining thickness (mm) and other details...'
+                                : 'Enter details about your egg collection procedure...'
+                            }
+                            value={testNotes}
+                            onChange={(e) => setTestNotes(e.target.value)}
+                            className="min-h-[100px] resize-none"
+                            rows={4}
+                            data-testid="textarea-test-notes"
+                          />
+                        </div>
+                      </>
                     )}
 
                     <div className="flex gap-3 pt-2">
@@ -5365,6 +5728,10 @@ export default function Tracking() {
                           setSelectedTestType("");
                           setTestDate(new Date());
                           setTestNotes("");
+                          setTestName("");
+                          setTestValue("");
+                          setTestUnit("");
+                          setTestReferenceRange("");
                         }}
                         data-testid="button-cancel-test"
                       >
@@ -5415,16 +5782,26 @@ export default function Tracking() {
                             <p className="text-sm text-muted-foreground mt-2">{test.notes}</p>
                           )}
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="ml-2"
-                          onClick={() => handleEditTestResult(test)}
-                          data-testid={`button-edit-test-${test.id}`}
-                        >
-                          <Info size={14} className="mr-1" />
-                          Edit
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                            onClick={() => setEditingTestResult(test)}
+                            data-testid={`button-edit-test-${test.id}`}
+                          >
+                            <Pencil size={14} />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => setTestToDelete(test)}
+                            data-testid={`button-delete-test-${test.id}`}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </div>
                       </div>
                     </Card>
                   ))
@@ -5434,7 +5811,18 @@ export default function Tracking() {
 
             {/* Edit Test Result Dialog */}
             {editingTestResult && (
-              <Dialog open={!!editingTestResult} onOpenChange={(open) => !open && setEditingTestResult(null)}>
+              <Dialog open={!!editingTestResult} onOpenChange={(open) => {
+                if (!open && !updateTestResultMutation.isPending) {
+                  setEditingTestResult(null);
+                  setEditTestType("");
+                  setEditTestDate(new Date());
+                  setEditTestNotes("");
+                  setEditTestName("");
+                  setEditTestValue("");
+                  setEditTestUnit("");
+                  setEditTestReferenceRange("");
+                }
+              }}>
                 <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
                     <DialogTitle>Edit Test Result</DialogTitle>
@@ -5491,6 +5879,25 @@ export default function Tracking() {
                         </Popover>
                       </div>
                     </div>
+
+                    {editTestType === 'lining-scan' && (
+                      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <div className="flex items-start gap-3">
+                          <Info className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                          <div className="flex-1">
+                            <p className="text-sm font-medium text-blue-900 mb-1">
+                              Lining Scan Information
+                            </p>
+                            <p className="text-sm text-blue-800">
+                              <strong>Ideal thickness: ≥7mm</strong>
+                            </p>
+                            <p className="text-xs text-blue-700 mt-1">
+                              Your endometrial lining should be at least 7mm thick for optimal embryo transfer success. Track your measurements here.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
@@ -5550,13 +5957,21 @@ export default function Tracking() {
 
                     <div className="space-y-2">
                       <Label htmlFor="edit-test-notes" className="text-sm font-medium text-foreground">
-                        Notes
+                        Notes {editTestType === 'lining-scan' && <span className="text-muted-foreground font-normal text-xs">(include thickness measurement in mm)</span>}
                       </Label>
                       <Textarea
                         id="edit-test-notes"
                         value={editTestNotes}
                         onChange={(e) => setEditTestNotes(e.target.value)}
-                        placeholder="Enter any additional notes..."
+                        placeholder={
+                          editTestType === 'blood-work' 
+                            ? 'Enter details about your blood work results...' 
+                            : editTestType === 'ultrasounds' 
+                            ? 'Enter details about your ultrasound findings...' 
+                            : editTestType === 'lining-scan'
+                            ? 'Enter lining thickness (mm) and other details...'
+                            : 'Enter details about your egg collection procedure...'
+                        }
                         className="min-h-[100px] resize-none"
                         rows={4}
                       />
@@ -5584,6 +5999,7 @@ export default function Tracking() {
                           setEditTestUnit("");
                           setEditTestReferenceRange("");
                         }}
+                        disabled={updateTestResultMutation.isPending}
                         data-testid="button-cancel-edit-test"
                       >
                         Cancel
@@ -5625,18 +6041,21 @@ export default function Tracking() {
                       <Label className="text-sm font-medium text-foreground">
                         Event Type
                       </Label>
-                      <Select value={eventType} onValueChange={setEventType}>
+                      <Select value={eventType} onValueChange={setEventType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
                         <SelectTrigger className="mt-1" data-testid="select-event-type">
-                          <SelectValue placeholder="Select event type" />
+                          <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select event type"} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="doctor_visit">Clinic appointment</SelectItem>
-                          <SelectItem value="procedure">Procedure</SelectItem>
-                          <SelectItem value="test_result">Lab or test</SelectItem>
-                          <SelectItem value="medication">Medication reminder</SelectItem>
-                          <SelectItem value="general_note">Other</SelectItem>
+                          {eventTypes.map((type: any) => (
+                            <SelectItem key={type.id} value={type.id}>
+                              {type.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
+                      {eventTypesError && (
+                        <p className="text-xs text-destructive mt-1">Failed to load event types. Please refresh.</p>
+                      )}
                     </div>
 
                     <div>
@@ -5731,35 +6150,52 @@ export default function Tracking() {
                       <Button 
                         className="flex-1" 
                         data-testid="button-save-event"
-                        disabled={!eventTitle || !eventDate || !eventTime}
+                        disabled={!eventTitle || !eventDate || !eventTime || (editingEvent ? updateEventMutation.isPending : false)}
                         onClick={async () => {
-                          const success = await createEventRecord({
+                          if (editingEvent) {
+                            // Update existing event
+                            updateEventMutation.mutate({
+                              id: editingEvent.id,
+                              data: {
+                                title: eventTitle,
+                                eventType,
+                                date: eventDate,
+                                time: eventTime,
+                                location: eventLocation,
+                                personalNotes: eventNotes,
+                              },
+                            });
+                          } else {
+                            // Create new event
+                            const success = await createEventRecord({
                               title: eventTitle,
-                            eventType,
-                            date: eventDate,
+                              eventType,
+                              date: eventDate,
                               time: eventTime,
-                            location: eventLocation,
-                            notes: eventNotes,
-                          });
+                              location: eventLocation,
+                              notes: eventNotes,
+                            });
 
-                          if (success) {
-                            setShowAddEvent(false);
-                            setEventType("general_note");
-                            setEventTitle("");
-                            setEventDate(new Date());
-                            setEventTime("");
-                            setEventLocation("");
-                            setEventNotes("");
+                            if (success) {
+                              setShowAddEvent(false);
+                              setEventType("general_note");
+                              setEventTitle("");
+                              setEventDate(new Date());
+                              setEventTime("");
+                              setEventLocation("");
+                              setEventNotes("");
+                            }
                           }
                         }}
                       >
-                        Save Event
+                        {editingEvent ? (updateEventMutation.isPending ? "Updating..." : "Update Event") : "Save Event"}
                       </Button>
                       <Button 
                         variant="outline" 
                         className="flex-1"
                         onClick={() => {
                           setShowAddEvent(false);
+                          setEditingEvent(null);
                           setEventType("general_note");
                           setEventTitle("");
                           setEventDate(new Date());
@@ -5767,6 +6203,7 @@ export default function Tracking() {
                           setEventLocation("");
                           setEventNotes("");
                         }}
+                        disabled={editingEvent ? updateEventMutation.isPending : false}
                         data-testid="button-cancel-event"
                       >
                         Cancel
@@ -5778,9 +6215,9 @@ export default function Tracking() {
 
               {/* Upcoming Events List */}
               {events.length === 0 ? (
-                <div className="bg-amber-50/50 border border-amber-100 rounded-lg p-4">
+                <div className="bg-muted/40 border border-border rounded-lg p-4">
                   <div className="flex flex-col items-center text-center">
-                    <CalendarIcon className="h-8 w-8 text-amber-300 mb-2" />
+                    <CalendarIcon className="h-8 w-8 text-muted-foreground mb-2" />
                     <p className="text-sm text-muted-foreground" data-testid="no-upcoming-events">
                       No upcoming events scheduled. Add your appointments and important dates to stay organized.
                     </p>
@@ -5807,9 +6244,32 @@ export default function Tracking() {
                         <div key={event.id} className="border border-border rounded-xl p-4">
                           <div className="flex items-start justify-between">
                             <div className="flex-1">
-                              <h4 className="font-medium text-foreground mb-1" data-testid={`event-title-${event.id}`}>
-                                {event.title}
-                              </h4>
+                              <div className="flex items-center gap-2 mb-2">
+                                <h4 className="font-medium text-foreground" data-testid={`event-title-${event.id}`}>
+                                  {event.title}
+                                </h4>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                  onClick={() => {
+                                    setEditingEvent(event);
+                                    setShowAddEvent(true);
+                                  }}
+                                  data-testid={`edit-event-${event.id}`}
+                                >
+                                  <Pencil size={14} />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => setEventToDelete(event)}
+                                  data-testid={`delete-event-${event.id}`}
+                                >
+                                  <Trash2 size={14} />
+                                </Button>
+                              </div>
                               <div className="flex items-center gap-3 text-sm text-muted-foreground">
                                 <div className="flex items-center gap-1">
                                   <CalendarIcon size={14} />
@@ -5937,9 +6397,7 @@ export default function Tracking() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Milestone</TableHead>
-                          <TableHead>Expected</TableHead>
-                          <TableHead>Start</TableHead>
-                          <TableHead>End</TableHead>
+                          <TableHead>Date</TableHead>
                           <TableHead>Status</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -5948,8 +6406,6 @@ export default function Tracking() {
                           <TableRow key={milestone.id}>
                             <TableCell className="font-medium">{milestone.title}</TableCell>
                             <TableCell>{formatDisplayDate(milestone.date)}</TableCell>
-                            <TableCell>{milestone.startDate ? formatDisplayDate(milestone.startDate) : "-"}</TableCell>
-                            <TableCell>{milestone.endDate ? formatDisplayDate(milestone.endDate) : "-"}</TableCell>
                             <TableCell>{toSentenceCase(milestone.status)}</TableCell>
                           </TableRow>
                         ))}
@@ -5971,6 +6427,7 @@ export default function Tracking() {
                           <TableHead>Schedule</TableHead>
                           <TableHead>Start</TableHead>
                           <TableHead>End</TableHead>
+                          <TableHead>Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -5982,6 +6439,28 @@ export default function Tracking() {
                             <TableCell>{medication.time || "-"}</TableCell>
                             <TableCell>{formatDisplayDate(medication.startDate)}</TableCell>
                             <TableCell>{medication.endDate ? formatDisplayDate(medication.endDate) : "Ongoing"}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                  onClick={() => setEditingMedication(medication)}
+                                  data-testid={`edit-medication-summary-${medication.id}`}
+                                >
+                                  <Pencil size={14} />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => setMedicationToDelete(medication)}
+                                  data-testid={`delete-medication-summary-${medication.id}`}
+                                >
+                                  <Trash2 size={14} />
+                                </Button>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -6032,6 +6511,7 @@ export default function Tracking() {
                           <TableHead>Nausea</TableHead>
                           <TableHead>Headache</TableHead>
                           <TableHead>Mood Swings</TableHead>
+                          <TableHead>Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -6039,11 +6519,33 @@ export default function Tracking() {
                           <TableRow key={symptom.id}>
                             <TableCell>{formatDisplayDate(symptom.date)}</TableCell>
                             <TableCell>{symptom.mood || "-"}</TableCell>
-                            <TableCell>{symptom.bloating ? `${symptom.bloating}/5` : "-"}</TableCell>
-                            <TableCell>{symptom.fatigue ? `${symptom.fatigue}/5` : "-"}</TableCell>
-                            <TableCell>{symptom.nausea ? `${symptom.nausea}/5` : "-"}</TableCell>
-                            <TableCell>{symptom.headache ? `${symptom.headache}/5` : "-"}</TableCell>
-                            <TableCell>{symptom.moodSwings ? `${symptom.moodSwings}/5` : "-"}</TableCell>
+                            <TableCell>{symptom.bloating ? "Yes" : "-"}</TableCell>
+                            <TableCell>{symptom.fatigue ? "Yes" : "-"}</TableCell>
+                            <TableCell>{symptom.nausea ? "Yes" : "-"}</TableCell>
+                            <TableCell>{symptom.headache ? "Yes" : "-"}</TableCell>
+                            <TableCell>{symptom.moodSwings ? "Yes" : "-"}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                  onClick={() => setEditingSymptom(symptom)}
+                                  data-testid={`edit-symptom-summary-${symptom.id}`}
+                                >
+                                  <Pencil size={14} />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => setSymptomToDelete(symptom)}
+                                  data-testid={`delete-symptom-summary-${symptom.id}`}
+                                >
+                                  <Trash2 size={14} />
+                                </Button>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -6064,6 +6566,7 @@ export default function Tracking() {
                           <TableHead>Location</TableHead>
                           <TableHead>Doctor</TableHead>
                           <TableHead>Status</TableHead>
+                          <TableHead>Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -6075,6 +6578,28 @@ export default function Tracking() {
                             <TableCell>{appointment.location || "-"}</TableCell>
                             <TableCell>{appointment.doctorName || "-"}</TableCell>
                             <TableCell>{appointment.completed ? "Completed" : "Scheduled"}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                  onClick={() => setEditingAppointment(appointment)}
+                                  data-testid={`edit-appointment-${appointment.id}`}
+                                >
+                                  <Pencil size={14} />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => setAppointmentToDelete(appointment)}
+                                  data-testid={`delete-appointment-${appointment.id}`}
+                                >
+                                  <Trash2 size={14} />
+                                </Button>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -6117,6 +6642,758 @@ export default function Tracking() {
           </ScrollArea>
         </DialogContent>
       </Dialog>
+
+      {/* Edit Symptom Dialog */}
+      <Dialog open={!!editingSymptom} onOpenChange={(open) => {
+        if (!open && !updateSymptomMutation.isPending) {
+          setEditingSymptom(null);
+          setEditSymptomType("");
+          setEditSymptomSeverity("");
+          setEditSymptomDuration("");
+          setEditSymptomNotes("");
+          setEditSymptomDate(new Date());
+        }
+      }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Symptom</DialogTitle>
+            <DialogDescription>
+              Update the symptom details below.
+            </DialogDescription>
+          </DialogHeader>
+          {editingSymptom && (
+            <div className="space-y-4 mt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="edit-symptom-select" className="text-sm font-medium text-foreground">
+                    Select Symptom
+                  </Label>
+                  <Select value={editSymptomType} onValueChange={(value) => {
+                    setEditSymptomType(value);
+                    setEditSymptomDuration("");
+                  }}>
+                    <SelectTrigger className="mt-1" data-testid="edit-select-symptom">
+                      <SelectValue placeholder="Choose a symptom to track" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cramping">Cramping</SelectItem>
+                      <SelectItem value="bloating">Bloating</SelectItem>
+                      <SelectItem value="fatigue">Fatigue</SelectItem>
+                      <SelectItem value="nausea">Nausea</SelectItem>
+                      <SelectItem value="breast-tenderness">Breast Tenderness</SelectItem>
+                      <SelectItem value="headaches">Headaches</SelectItem>
+                      <SelectItem value="mood-swings">Mood Swings</SelectItem>
+                      <SelectItem value="anxiety">Anxiety</SelectItem>
+                      <SelectItem value="hot-flashes">Hot Flashes</SelectItem>
+                      <SelectItem value="spotting">Spotting</SelectItem>
+                      <SelectItem value="discharge">Vaginal Discharge</SelectItem>
+                      <SelectItem value="sleep-issues">Sleep Issues</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                
+                <div>
+                  <Label className="text-sm font-medium text-foreground">
+                    Date
+                  </Label>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className="w-full mt-1 justify-start text-left font-normal"
+                        data-testid="edit-symptom-date-picker"
+                      >
+                        <CalendarIcon className="mr-2 h-4 w-4" />
+                        {editSymptomDate ? editSymptomDate.toLocaleDateString('en-AU') : "Pick a date"}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto p-0" align="start">
+                      <Calendar
+                        mode="single"
+                        selected={editSymptomDate}
+                        onSelect={(date) => date && setEditSymptomDate(date)}
+                        initialFocus
+                        weekStartsOn={1}
+                      />
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              </div>
+
+              {editSymptomType && (
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="edit-severity-select" className="text-sm font-medium text-foreground">
+                      Severity Level
+                    </Label>
+                    <Select value={editSymptomSeverity} onValueChange={setEditSymptomSeverity}>
+                      <SelectTrigger className="mt-1" data-testid="edit-select-severity">
+                        <SelectValue placeholder="Rate severity" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="mild">Mild</SelectItem>
+                        <SelectItem value="moderate">Moderate</SelectItem>
+                        <SelectItem value="severe">Severe</SelectItem>
+                        <SelectItem value="very-severe">Very Severe</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {(editSymptomType === "cramping" || editSymptomType === "headaches" || editSymptomType === "anxiety") && (
+                    <div>
+                      <Label htmlFor="edit-duration-select" className="text-sm font-medium text-foreground">
+                        Duration
+                      </Label>
+                      <Select value={editSymptomDuration} onValueChange={setEditSymptomDuration}>
+                        <SelectTrigger className="mt-1" data-testid="edit-select-duration">
+                          <SelectValue placeholder="How long did it last?" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="few-minutes">A few minutes</SelectItem>
+                          <SelectItem value="30-minutes">30 minutes</SelectItem>
+                          <SelectItem value="1-hour">1 hour</SelectItem>
+                          <SelectItem value="few-hours">A few hours</SelectItem>
+                          <SelectItem value="half-day">Half day</SelectItem>
+                          <SelectItem value="all-day">All day</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {(editSymptomType === "discharge" || editSymptomType === "spotting") && (
+                    <div>
+                      <Label htmlFor="edit-appearance-select" className="text-sm font-medium text-foreground">
+                        Appearance
+                      </Label>
+                      <Select value={editSymptomDuration} onValueChange={setEditSymptomDuration}>
+                        <SelectTrigger className="mt-1" data-testid="edit-select-appearance">
+                          <SelectValue placeholder="Describe appearance" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {editSymptomType === "discharge" ? (
+                            <>
+                              <SelectItem value="clear">Clear</SelectItem>
+                              <SelectItem value="white">White</SelectItem>
+                              <SelectItem value="yellow">Yellow</SelectItem>
+                              <SelectItem value="brown">Brown</SelectItem>
+                              <SelectItem value="green">Green</SelectItem>
+                            </>
+                          ) : (
+                            <>
+                              <SelectItem value="light-pink">Light Pink</SelectItem>
+                              <SelectItem value="brown">Brown</SelectItem>
+                              <SelectItem value="red">Red</SelectItem>
+                              <SelectItem value="dark-red">Dark Red</SelectItem>
+                            </>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
+              )}
+              
+              <div>
+                <Label htmlFor="edit-symptom-notes" className="text-sm font-medium text-foreground">
+                  Notes
+                </Label>
+                <Textarea
+                  id="edit-symptom-notes"
+                  placeholder="Any additional details about this symptom..."
+                  className="mt-1"
+                  rows={3}
+                  value={editSymptomNotes}
+                  onChange={(e) => setEditSymptomNotes(e.target.value)}
+                  data-testid="edit-textarea-symptom-notes"
+                />
+              </div>
+              
+              <div className="flex justify-end gap-2 pt-4">
+                <Button 
+                  variant="outline" 
+                  onClick={() => {
+                    setEditingSymptom(null);
+                    setEditSymptomType("");
+                    setEditSymptomSeverity("");
+                    setEditSymptomDuration("");
+                    setEditSymptomNotes("");
+                    setEditSymptomDate(new Date());
+                  }}
+                  disabled={updateSymptomMutation.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    if (editingSymptom && editSymptomType && editSymptomSeverity) {
+                      // Map severity to 1-5 scale
+                      const severityMap: { [key: string]: number } = {
+                        "mild": 1,
+                        "moderate": 2,
+                        "severe": 3,
+                        "very-severe": 4,
+                      };
+                      const severityValue = severityMap[editSymptomSeverity] || 2;
+
+                      // Map selected symptom to schema fields
+                      const symptomData: any = {
+                        date: formatDateForAPI(editSymptomDate),
+                        // Clear all symptom fields first, then set only the relevant one
+                        bloating: null,
+                        fatigue: null,
+                        nausea: null,
+                        headache: null,
+                        moodSwings: null,
+                      };
+
+                      // Map symptom type to schema field
+                      const symptomFieldMap: { [key: string]: string } = {
+                        "bloating": "bloating",
+                        "fatigue": "fatigue",
+                        "nausea": "nausea",
+                        "headaches": "headache",
+                        "mood-swings": "moodSwings",
+                        "cramping": "bloating",
+                        "breast-tenderness": "bloating",
+                        "anxiety": "moodSwings",
+                        "hot-flashes": "moodSwings",
+                        "spotting": "moodSwings",
+                        "discharge": "moodSwings",
+                        "sleep-issues": "fatigue",
+                      };
+
+                      const fieldName = symptomFieldMap[editSymptomType];
+                      if (fieldName) {
+                        symptomData[fieldName] = severityValue;
+                      }
+
+                      // Build notes string
+                      const notesParts: string[] = [];
+                      const symptomName = editSymptomType.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                      let symptomInfo = `Symptom: ${symptomName} | Severity: ${editSymptomSeverity}`;
+                      if (editSymptomDuration) {
+                        const durationLabel = (editSymptomType === "discharge" || editSymptomType === "spotting") ? "Appearance" : "Duration";
+                        symptomInfo += ` | ${durationLabel}: ${editSymptomDuration}`;
+                      }
+                      notesParts.push(symptomInfo);
+                      
+                      if (editSymptomNotes) {
+                        notesParts.push(editSymptomNotes);
+                      }
+
+                      symptomData.notes = notesParts.join('\n\n');
+
+                      updateSymptomMutation.mutate({
+                        id: editingSymptom.id,
+                        data: symptomData,
+                      });
+                    }
+                  }}
+                  disabled={!editSymptomType || !editSymptomSeverity || updateSymptomMutation.isPending}
+                >
+                  {updateSymptomMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Medication Dialog */}
+      <Dialog open={!!editingMedication} onOpenChange={(open) => {
+        if (!open && !updateMedicationMutation.isPending) {
+          setEditingMedication(null);
+          setEditMedicationName("");
+          setEditMedicationDosage("");
+          setEditMedicationTime("");
+          setEditMedicationFrequency("");
+          setEditMedicationStartDate(new Date());
+          setEditMedicationReminder(false);
+        }
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold text-foreground">
+              Edit Medication
+            </DialogTitle>
+            <div className="sr-only">Configure medication dosage, timing, and reminder settings</div>
+          </DialogHeader>
+          
+          <div className="space-y-4 py-4">
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Medication Name
+              </Label>
+              <Input
+                placeholder="Enter medication name"
+                value={editMedicationName}
+                onChange={(e) => setEditMedicationName(e.target.value)}
+                className="mt-1"
+                data-testid="edit-medication-name"
+              />
+            </div>
+            
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Dosage & Instructions
+              </Label>
+              <Input
+                placeholder="e.g., 75 IU, 1 tablet, 0.25mg"
+                value={editMedicationDosage}
+                onChange={(e) => setEditMedicationDosage(e.target.value)}
+                className="mt-1"
+                data-testid="edit-medication-dosage"
+              />
+            </div>
+            
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Time to Take
+              </Label>
+              <Input
+                type="time"
+                value={editMedicationTime}
+                onChange={(e) => setEditMedicationTime(e.target.value)}
+                className="mt-1"
+                data-testid="edit-medication-time"
+              />
+            </div>
+            
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Frequency
+              </Label>
+              <Select value={editMedicationFrequency} onValueChange={setEditMedicationFrequency}>
+                <SelectTrigger className="mt-1" data-testid="edit-medication-frequency">
+                  <SelectValue placeholder="How often?" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="once">One-off dose</SelectItem>
+                  <SelectItem value="daily">Daily</SelectItem>
+                  <SelectItem value="twice-daily">Twice daily</SelectItem>
+                  <SelectItem value="three-times">Three times daily</SelectItem>
+                  <SelectItem value="every-other-day">Every other day</SelectItem>
+                  <SelectItem value="weekly">Weekly</SelectItem>
+                  <SelectItem value="as-needed">As needed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Start Date
+              </Label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start text-left font-normal mt-1"
+                    data-testid="edit-medication-start-date"
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {editMedicationStartDate.toLocaleDateString()}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                  <Calendar
+                    mode="single"
+                    selected={editMedicationStartDate}
+                    onSelect={(date) => date && setEditMedicationStartDate(date)}
+                    initialFocus
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+            
+            <div className="flex items-center space-x-2">
+              <input
+                type="checkbox"
+                id="edit-medication-reminder"
+                checked={editMedicationReminder}
+                onChange={(e) => setEditMedicationReminder(e.target.checked)}
+                className="h-4 w-4 rounded border-border"
+                data-testid="edit-medication-reminder-checkbox"
+              />
+              <Label htmlFor="edit-medication-reminder" className="text-sm font-medium text-foreground">
+                Set reminder notifications
+              </Label>
+            </div>
+            
+            <div className="flex gap-2 pt-4">
+              <Button 
+                className="flex-1 text-xs sm:text-sm px-3"
+                disabled={!editMedicationDosage || !editMedicationTime || !editMedicationFrequency || updateMedicationMutation.isPending}
+                onClick={async () => {
+                  if (editingMedication) {
+                    const year = editMedicationStartDate.getFullYear();
+                    const month = String(editMedicationStartDate.getMonth() + 1).padStart(2, '0');
+                    const day = String(editMedicationStartDate.getDate()).padStart(2, '0');
+                    const formattedStartDate = `${year}-${month}-${day}`;
+
+                    updateMedicationMutation.mutate({
+                      id: editingMedication.id,
+                      data: {
+                        name: editMedicationName,
+                        dosage: editMedicationDosage,
+                        frequency: editMedicationFrequency,
+                        time: editMedicationTime,
+                        startDate: formattedStartDate,
+                      },
+                    });
+                  }
+                }}
+                data-testid="save-edit-medication"
+              >
+                {updateMedicationMutation.isPending ? "Updating..." : "Save Changes"}
+              </Button>
+              <Button 
+                variant="outline" 
+                className="flex-1 text-xs sm:text-sm px-3"
+                onClick={() => {
+                  setEditingMedication(null);
+                  setEditMedicationName("");
+                  setEditMedicationDosage("");
+                  setEditMedicationTime("");
+                  setEditMedicationFrequency("");
+                  setEditMedicationStartDate(new Date());
+                  setEditMedicationReminder(false);
+                }}
+                disabled={updateMedicationMutation.isPending}
+                data-testid="cancel-edit-medication"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Appointment Dialog */}
+      <Dialog open={!!editingAppointment} onOpenChange={(open) => {
+        if (!open && !updateAppointmentMutation.isPending) {
+          setEditingAppointment(null);
+          setEditAppointmentTitle("");
+          setEditAppointmentType("");
+          setEditAppointmentDate(new Date());
+          setEditAppointmentTime("");
+          setEditAppointmentLocation("");
+          setEditAppointmentDoctorName("");
+          setEditAppointmentNotes("");
+        }
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold text-foreground">
+              Edit Appointment
+            </DialogTitle>
+            <DialogDescription>
+              Update the appointment details below.
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4 py-4">
+            <div>
+              <Label className="text-sm font-medium text-foreground">
+                Event Type
+              </Label>
+              <Select value={editAppointmentType} onValueChange={setEditAppointmentType} disabled={isLoadingEventTypes || eventTypes.length === 0}>
+                <SelectTrigger className="mt-1" data-testid="edit-select-appointment-type">
+                  <SelectValue placeholder={isLoadingEventTypes ? "Loading..." : eventTypes.length === 0 ? "No event types available" : "Select event type"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {eventTypes.map((type: any) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {eventTypesError && (
+                <p className="text-xs text-destructive mt-1">Failed to load event types. Please refresh.</p>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="edit-appointment-title" className="text-sm font-medium text-foreground">
+                Event Title
+              </Label>
+              <Input
+                id="edit-appointment-title"
+                placeholder="e.g., Blood Test, Ultrasound, Doctor Appointment"
+                value={editAppointmentTitle}
+                onChange={(e) => setEditAppointmentTitle(e.target.value)}
+                className="mt-1"
+                data-testid="edit-input-appointment-title"
+              />
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-sm font-medium text-foreground">
+                  Date
+                </Label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      className="w-full mt-1 justify-start text-left font-normal overflow-hidden"
+                      data-testid="edit-appointment-date-picker"
+                    >
+                      <CalendarIcon className="mr-2 h-4 w-4 flex-shrink-0" />
+                      <span className="truncate">
+                        {editAppointmentDate ? editAppointmentDate.toLocaleDateString('en-AU') : "Pick a date"}
+                      </span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={editAppointmentDate}
+                      onSelect={(date) => date && setEditAppointmentDate(date)}
+                      initialFocus
+                      weekStartsOn={1}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+              
+              <div>
+                <Label htmlFor="edit-appointment-time" className="text-sm font-medium text-foreground">
+                  Time
+                </Label>
+                <Input
+                  id="edit-appointment-time"
+                  type="time"
+                  value={editAppointmentTime}
+                  onChange={(e) => setEditAppointmentTime(e.target.value)}
+                  className="mt-1"
+                  data-testid="edit-input-appointment-time"
+                />
+              </div>
+            </div>
+            
+            <div>
+              <Label htmlFor="edit-appointment-location" className="text-sm font-medium text-foreground">
+                Location
+              </Label>
+              <Input
+                id="edit-appointment-location"
+                placeholder="e.g., Clinic name, Hospital, Lab"
+                value={editAppointmentLocation}
+                onChange={(e) => setEditAppointmentLocation(e.target.value)}
+                className="mt-1"
+                data-testid="edit-input-appointment-location"
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="edit-appointment-doctor" className="text-sm font-medium text-foreground">
+                Doctor (optional)
+              </Label>
+              <Input
+                id="edit-appointment-doctor"
+                placeholder="Doctor name"
+                value={editAppointmentDoctorName}
+                onChange={(e) => setEditAppointmentDoctorName(e.target.value)}
+                className="mt-1"
+                data-testid="edit-input-appointment-doctor"
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="edit-appointment-notes" className="text-sm font-medium text-foreground">
+                Notes (optional)
+              </Label>
+              <Textarea
+                id="edit-appointment-notes"
+                placeholder="Any additional details about this event..."
+                value={editAppointmentNotes}
+                onChange={(e) => setEditAppointmentNotes(e.target.value)}
+                className="mt-1"
+                rows={3}
+                data-testid="edit-textarea-appointment-notes"
+              />
+            </div>
+
+            <div className="flex space-x-2 pt-2">
+              <Button 
+                className="flex-1" 
+                data-testid="button-save-edit-appointment"
+                disabled={!editAppointmentTitle || !editAppointmentDate || !editAppointmentTime || updateAppointmentMutation.isPending}
+                onClick={() => {
+                  if (editingAppointment) {
+                    // Combine date and time
+                    const dateStr = editAppointmentDate.toISOString().split('T')[0];
+                    const dateTime = new Date(`${dateStr}T${editAppointmentTime}`);
+                    
+                    updateAppointmentMutation.mutate({
+                      id: editingAppointment.id,
+                      data: {
+                        title: editAppointmentTitle,
+                        type: editAppointmentType,
+                        date: dateTime.toISOString(),
+                        location: editAppointmentLocation,
+                        doctorName: editAppointmentDoctorName,
+                        notes: editAppointmentNotes,
+                      },
+                    });
+                  }
+                }}
+              >
+                {updateAppointmentMutation.isPending ? "Saving..." : "Save Changes"}
+              </Button>
+              <Button 
+                variant="outline" 
+                className="flex-1"
+                onClick={() => {
+                  setEditingAppointment(null);
+                  setEditAppointmentTitle("");
+                  setEditAppointmentType("");
+                  setEditAppointmentDate(new Date());
+                  setEditAppointmentTime("");
+                  setEditAppointmentLocation("");
+                  setEditAppointmentDoctorName("");
+                  setEditAppointmentNotes("");
+                }}
+                disabled={updateAppointmentMutation.isPending}
+                data-testid="button-cancel-edit-appointment"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Symptom Confirmation Dialog */}
+      <AlertDialog open={!!symptomToDelete} onOpenChange={(open) => {
+        if (!open && !deleteSymptomMutation.isPending) {
+          setSymptomToDelete(null);
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Symptom</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this symptom entry? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteSymptomMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => symptomToDelete && deleteSymptomMutation.mutate(symptomToDelete.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteSymptomMutation.isPending}
+            >
+              {deleteSymptomMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Medication Confirmation Dialog */}
+      <AlertDialog open={!!medicationToDelete} onOpenChange={(open) => {
+        if (!open && !deleteMedicationMutation.isPending) {
+          setMedicationToDelete(null);
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Medication</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this medication? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMedicationMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => medicationToDelete && deleteMedicationMutation.mutate(medicationToDelete.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteMedicationMutation.isPending}
+            >
+              {deleteMedicationMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Appointment Confirmation Dialog */}
+      <AlertDialog open={!!appointmentToDelete} onOpenChange={(open) => {
+        if (!open && !deleteAppointmentMutation.isPending) {
+          setAppointmentToDelete(null);
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Appointment</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this appointment? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteAppointmentMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => appointmentToDelete && deleteAppointmentMutation.mutate(appointmentToDelete.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteAppointmentMutation.isPending}
+            >
+              {deleteAppointmentMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Event Confirmation Dialog */}
+      <AlertDialog open={!!eventToDelete} onOpenChange={(open) => {
+        if (!open && !deleteEventMutation.isPending) {
+          setEventToDelete(null);
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Event</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this event? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteEventMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => eventToDelete && deleteEventMutation.mutate(eventToDelete.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteEventMutation.isPending}
+            >
+              {deleteEventMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Test Result Confirmation Dialog */}
+      <AlertDialog open={!!testToDelete} onOpenChange={(open) => {
+        if (!open && !deleteTestResultMutation.isPending) {
+          setTestToDelete(null);
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Test Result</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this test result? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteTestResultMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => testToDelete && deleteTestResultMutation.mutate(testToDelete.id)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteTestResultMutation.isPending}
+            >
+              {deleteTestResultMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Cancel Cycle Confirmation Dialog */}
       <AlertDialog open={showCancelCycleDialog} onOpenChange={setShowCancelCycleDialog}>
@@ -6182,6 +7459,33 @@ export default function Tracking() {
               data-testid="button-confirm-cancel-cycle"
             >
               {finishCycleMutation.isPending ? "Cancelling..." : "Cancel Cycle"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Cycle Confirmation Dialog */}
+      <AlertDialog open={!!cycleToDelete} onOpenChange={(open) => !open && setCycleToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Cycle</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this cycle? This action cannot be undone. All associated data including medications, symptoms, test results, appointments, milestones, and events will be permanently deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setCycleToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (cycleToDelete) {
+                  deleteCycleMutation.mutate(cycleToDelete.id);
+                }
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteCycleMutation.isPending}
+              data-testid="button-confirm-delete-cycle"
+            >
+              {deleteCycleMutation.isPending ? "Deleting..." : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

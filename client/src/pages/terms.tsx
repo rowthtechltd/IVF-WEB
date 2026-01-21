@@ -18,26 +18,26 @@ export default function Terms() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Using Bloom</CardTitle>
+            <CardTitle>Using Foli</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-muted-foreground text-sm leading-relaxed">
             <p>
-              Bloom provides tools to track fertility treatments, symptoms, and appointments. You are responsible for the
+              Foli provides tools to track fertility treatments, symptoms, and appointments. You are responsible for the
               accuracy of information you enter and for consulting your healthcare provider for medical advice.
             </p>
             <p>
-              By using Bloom you agree not to misuse the service, attempt unauthorized access, or share content that violates
+              By using Foli you agree not to misuse the service, attempt unauthorized access, or share content that violates
               applicable laws. We may update these terms to improve the service; continued use constitutes acceptance of
               changes.
             </p>
             <p>
-              Bloom is provided “as is” without warranties. To the extent permitted by law, Bloom is not liable for indirect
+              Foli is provided "as is" without warranties. To the extent permitted by law, Foli is not liable for indirect
               or consequential damages arising from use of the app.
             </p>
             <p>
               For questions about these terms, contact{" "}
-              <a href="mailto:support@bloom.com" className="text-primary hover:underline">
-                support@bloom.com
+              <a href="mailto:foli.ivf@gmail.com" className="text-primary hover:underline">
+                foli.ivf@gmail.com
               </a>.
             </p>
           </CardContent>

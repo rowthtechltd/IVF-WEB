@@ -16,7 +16,7 @@ export default function Landing() {
             <Heart className="text-primary-foreground text-3xl" />
           </div>
           <h1 className="text-2xl font-bold text-foreground mb-2" data-testid="title-welcome">
-            Welcome to Bloom
+            Welcome to Foli
           </h1>
           <p className="text-muted-foreground px-6" data-testid="text-subtitle">
             Your supportive companion through your fertility journey

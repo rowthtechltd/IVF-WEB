@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Search, Filter, Star, MapPin, Phone, Mail, ChevronDown, User, ArrowUpDown, Plus, Stethoscope, Navigation, List, Map as MapIcon, AlertCircle } from "lucide-react";
+import HamburgerMenu from "@/components/hamburger-menu";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import type { Doctor } from "@shared/schema";
@@ -337,12 +338,13 @@ export default function Doctors() {
     <div className="min-h-screen bg-white pb-24">
       {/* Header */}
       <div className="px-6 pt-6 pb-4">
-        <Card className="rounded-2xl p-5 shadow-sm" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+        <Card className="rounded-2xl p-5 shadow-sm relative" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+          <HamburgerMenu className="absolute top-5 right-3 text-white hover:bg-white/10" />
           <div className="text-center">
-            <h1 className="text-xl font-bold text-foreground mb-1" data-testid="title-doctors">
+            <h1 className="text-xl font-bold text-white mb-1" data-testid="title-doctors">
               Dr & Clinic Search
             </h1>
-            <p className="text-sm text-muted-foreground" data-testid="subtitle-doctors">
+            <p className="text-sm text-white/80" data-testid="subtitle-doctors">
               Find and review your doctors and clinics
             </p>
           </div>

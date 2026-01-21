@@ -19,6 +19,11 @@ import {
   events,
   communityArticles,
   educationalArticles,
+  treatmentTypes,
+  clinics,
+  cycleTypes,
+  eventTypes,
+  milestoneTypes,
   type User,
   type UpsertUser,
   type Cycle,
@@ -48,6 +53,11 @@ import {
   type ForumPost,
   type InsertForumPost,
   type ForumComment,
+  type TreatmentType,
+  type Clinic,
+  type CycleType,
+  type EventType,
+  type MilestoneType,
   type InsertForumComment,
   type ForumPostReaction,
   type InsertForumPostReaction,
@@ -68,6 +78,7 @@ import { innerJoin } from "drizzle-orm";
 import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
 import { MEDICATION_INFO_SEED } from "./medicationInfoData";
 import { EDUCATIONAL_CONTENT_SEED } from "./educationalContentData";
+import { DOCTOR_DATA_SEED } from "./doctorData";
 
 export interface CycleTemplateMilestone {
   name: string;
@@ -105,6 +116,7 @@ export interface IStorage {
   createCycle(cycle: InsertCycle): Promise<Cycle>;
   updateCycle(id: string, data: Partial<Cycle>): Promise<Cycle>;
   endCycle(id: string, result: string, notes?: string): Promise<Cycle>;
+  deleteCycle(id: string, userId: string): Promise<void>;
   ensureCycleStageTemplatesSeeded(): Promise<void>;
   getCycleTemplateMap(): Promise<Record<string, CycleTemplateDefinition>>;
 
@@ -125,23 +137,36 @@ export interface IStorage {
   createMedicationInfo(info: InsertMedicationInfo): Promise<MedicationInfo>;
   ensureMedicationInfoSeeded(): Promise<void>;
 
+  // Reference data operations
+  getTreatmentTypes(): Promise<TreatmentType[]>;
+  getClinics(): Promise<Clinic[]>;
+  getCycleTypes(): Promise<CycleType[]>;
+  getEventTypes(): Promise<EventType[]>;
+  getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]>;
+  ensureReferenceDataSeeded(): Promise<void>;
+
   // Symptom operations
   getCycleSymptoms(cycleId: string): Promise<Symptom[]>;
   createSymptom(symptom: InsertSymptom): Promise<Symptom>;
   updateSymptom(id: string, data: Partial<Symptom>): Promise<Symptom>;
+  deleteSymptom(id: string): Promise<void>;
   getSymptomsByDate(cycleId: string, date: string): Promise<Symptom | undefined>;
+  getSymptomById(id: string): Promise<Symptom | undefined>;
 
   // Test results
   getCycleTestResults(cycleId: string): Promise<TestResult[]>;
   getTestResultById(id: string): Promise<TestResult | undefined>;
   createTestResult(result: InsertTestResult): Promise<TestResult>;
   updateTestResult(id: string, data: Partial<TestResult>): Promise<TestResult>;
+  deleteTestResult(id: string): Promise<void>;
 
   // Appointments
   getCycleAppointments(cycleId: string): Promise<Appointment[]>;
   getUserUpcomingAppointments(userId: string): Promise<Appointment[]>;
   createAppointment(appointment: InsertAppointment): Promise<Appointment>;
   updateAppointment(id: string, data: Partial<Appointment>): Promise<Appointment>;
+  deleteAppointment(id: string): Promise<void>;
+  getAppointmentById(id: string): Promise<Appointment | undefined>;
 
   // Milestone operations
   getCycleMilestones(cycleId: string): Promise<Milestone[]>;
@@ -225,6 +250,8 @@ export interface IStorage {
   getCommunityArticles(): Promise<CommunityArticle[]>;
   ensureCommunityArticlesSeeded(): Promise<void>;
   ensureEducationalArticlesSeeded(): Promise<void>;
+  deleteAllDoctors(): Promise<void>;
+  ensureDoctorsSeeded(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -518,6 +545,19 @@ export class DatabaseStorage implements IStorage {
     return cycle;
   }
 
+  async deleteCycle(id: string, userId: string): Promise<void> {
+    // Verify cycle exists and belongs to user
+    const cycle = await this.getCycleById(id);
+    if (!cycle) {
+      throw new Error("Cycle not found");
+    }
+    if (cycle.userId !== userId) {
+      throw new Error("Unauthorized: Cycle does not belong to you");
+    }
+    // Delete cycle (cascade will handle related data: medications, symptoms, testResults, appointments, milestones, events)
+    await db.delete(cycles).where(eq(cycles.id, id));
+  }
+
   // Milestone operations
   async getCycleMilestones(cycleId: string): Promise<Milestone[]> {
     return await db
@@ -574,6 +614,15 @@ export class DatabaseStorage implements IStorage {
       .set(data)
       .where(eq(medications.id, id))
       .returning();
+    return medication;
+  }
+
+  async getMedicationById(id: string): Promise<Medication | undefined> {
+    const [medication] = await db
+      .select()
+      .from(medications)
+      .where(eq(medications.id, id))
+      .limit(1);
     return medication;
   }
 
@@ -755,22 +804,21 @@ export class DatabaseStorage implements IStorage {
       notes: data.notes?.substring(0, 100)
     });
 
-    // Build update object - preserve ALL existing symptom fields
+    // Build update object - replace fields with new values
     const updateFields: Partial<Symptom> = {
-      // Always preserve existing values, only update if new value is provided
-      bloating: (data.bloating !== null && data.bloating !== undefined) ? data.bloating : existing.bloating,
-      fatigue: (data.fatigue !== null && data.fatigue !== undefined) ? data.fatigue : existing.fatigue,
-      nausea: (data.nausea !== null && data.nausea !== undefined) ? data.nausea : existing.nausea,
-      headache: (data.headache !== null && data.headache !== undefined) ? data.headache : existing.headache,
-      moodSwings: (data.moodSwings !== null && data.moodSwings !== undefined) ? data.moodSwings : existing.moodSwings,
-      mood: (data.mood !== null && data.mood !== undefined) ? data.mood : existing.mood,
-      // Merge notes instead of replacing
-      notes: data.notes 
-        ? (existing.notes ? `${existing.notes}\n\n${data.notes}` : data.notes)
-        : existing.notes,
-      // Preserve other fields
+      // Update symptom fields - if null/undefined is provided, set to null to clear the field
+      bloating: data.bloating !== undefined ? data.bloating : existing.bloating,
+      fatigue: data.fatigue !== undefined ? data.fatigue : existing.fatigue,
+      nausea: data.nausea !== undefined ? data.nausea : existing.nausea,
+      headache: data.headache !== undefined ? data.headache : existing.headache,
+      moodSwings: data.moodSwings !== undefined ? data.moodSwings : existing.moodSwings,
+      mood: data.mood !== undefined ? data.mood : existing.mood,
+      // Replace notes instead of merging
+      notes: data.notes !== undefined ? data.notes : existing.notes,
+      // Update date if provided
+      date: data.date !== undefined ? data.date : existing.date,
+      // Preserve cycleId
       cycleId: existing.cycleId,
-      date: existing.date,
     };
 
     console.log("[Storage] Merged update fields:", {
@@ -807,6 +855,14 @@ export class DatabaseStorage implements IStorage {
       .where(eq(symptoms.id, id))
       .limit(1);
     return symptom;
+  }
+
+  async deleteSymptom(id: string): Promise<void> {
+    const symptom = await this.getSymptomById(id);
+    if (!symptom) {
+      throw new Error("Symptom not found");
+    }
+    await db.delete(symptoms).where(eq(symptoms.id, id));
   }
 
   async getSymptomsByDate(cycleId: string, date: string): Promise<Symptom | undefined> {
@@ -848,6 +904,13 @@ export class DatabaseStorage implements IStorage {
       .where(eq(testResults.id, id))
       .returning();
     return result;
+  }
+
+  async deleteTestResult(id: string): Promise<void> {
+    const [deleted] = await db.delete(testResults).where(eq(testResults.id, id)).returning();
+    if (!deleted) {
+      throw new Error("Test result not found");
+    }
   }
 
   // Appointments
@@ -1009,6 +1072,23 @@ export class DatabaseStorage implements IStorage {
     return appointment;
   }
 
+  async getAppointmentById(id: string): Promise<Appointment | undefined> {
+    const [appointment] = await db
+      .select()
+      .from(appointments)
+      .where(eq(appointments.id, id))
+      .limit(1);
+    return appointment;
+  }
+
+  async deleteAppointment(id: string): Promise<void> {
+    const appointment = await this.getAppointmentById(id);
+    if (!appointment) {
+      throw new Error("Appointment not found");
+    }
+    await db.delete(appointments).where(eq(appointments.id, id));
+  }
+
   // Doctor operations
   async searchDoctors(query?: string, location?: string, specialty?: string, bulkBilling?: boolean, sortBy?: "rating" | "name" | "reviews" | "distance", telehealth?: boolean, weekendHours?: boolean, experience?: string, distance?: string): Promise<Doctor[]> {
     const conditions = [];
@@ -1152,6 +1232,77 @@ export class DatabaseStorage implements IStorage {
     }
     // Delete doctor (reviews will be cascade deleted due to foreign key)
     await db.delete(doctors).where(eq(doctors.id, id));
+  }
+
+  async deleteAllDoctors(): Promise<void> {
+    await ensureDbInitialized();
+    // Delete all doctors (reviews will be cascade deleted due to foreign key)
+    await db.delete(doctors);
+    console.log("[Storage] All doctors deleted successfully");
+  }
+
+  async ensureDoctorsSeeded(): Promise<void> {
+    await ensureDbInitialized();
+
+    const [existing] = await db
+      .select({ count: count() })
+      .from(doctors)
+      .limit(1);
+
+    const existingCount = existing ? Number(existing.count) : 0;
+    
+    if (existingCount > 0 && DOCTOR_DATA_SEED.length === 0) {
+      console.log(`[Storage] Doctors already exist (${existingCount} found) but no seed data provided yet`);
+      return;
+    }
+
+    if (DOCTOR_DATA_SEED.length === 0) {
+      console.log("[Storage] No doctor seed data available - skipping seeding");
+      return;
+    }
+
+    console.log(`[Storage] Attempting to seed ${DOCTOR_DATA_SEED.length} doctors`);
+    try {
+      let inserted = 0;
+      let skipped = 0;
+      
+      for (const doctor of DOCTOR_DATA_SEED) {
+        try {
+          // Check if doctor exists by name and location (or use ID if provided)
+          const [existing] = await db
+            .select()
+            .from(doctors)
+            .where(
+              and(
+                eq(doctors.name, doctor.name),
+                eq(doctors.location, doctor.location)
+              )
+            )
+            .limit(1);
+          
+          if (existing) {
+            skipped++;
+            continue;
+          }
+
+          await db.insert(doctors).values(doctor);
+          inserted++;
+        } catch (error: any) {
+          // If doctor already exists (race condition), that's fine
+          if (error?.code === '23505') { // PostgreSQL unique violation
+            skipped++;
+          } else {
+            console.error(`[Storage] Error inserting doctor ${doctor.name}:`, error);
+            throw error;
+          }
+        }
+      }
+
+      console.log(`[Storage] Doctor seeding complete: ${inserted} inserted, ${skipped} skipped, ${DOCTOR_DATA_SEED.length} total`);
+    } catch (error: any) {
+      console.error("[Storage] Error seeding doctors:", error);
+      // Don't throw - allow server to continue even if seeding fails
+    }
   }
 
   async getDoctorReviews(doctorId: string, sortBy?: "recent" | "best" | "worst"): Promise<DoctorReview[]> {
@@ -2343,6 +2494,164 @@ export class DatabaseStorage implements IStorage {
       console.error("[Storage] Error seeding educational articles:", error);
       // Don't throw - allow server to continue even if seeding fails
     }
+  }
+
+  // Reference data operations
+  async getTreatmentTypes(): Promise<TreatmentType[]> {
+    return await db
+      .select()
+      .from(treatmentTypes)
+      .where(eq(treatmentTypes.active, true))
+      .orderBy(treatmentTypes.displayOrder, treatmentTypes.label);
+  }
+
+  async getClinics(): Promise<Clinic[]> {
+    return await db
+      .select()
+      .from(clinics)
+      .where(eq(clinics.active, true))
+      .orderBy(clinics.displayOrder, clinics.name);
+  }
+
+  async getCycleTypes(): Promise<CycleType[]> {
+    return await db
+      .select()
+      .from(cycleTypes)
+      .where(eq(cycleTypes.active, true))
+      .orderBy(cycleTypes.displayOrder, cycleTypes.label);
+  }
+
+  async getEventTypes(): Promise<EventType[]> {
+    return await db
+      .select()
+      .from(eventTypes)
+      .where(eq(eventTypes.active, true))
+      .orderBy(eventTypes.displayOrder, eventTypes.label);
+  }
+
+  async getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]> {
+    const query = db
+      .select()
+      .from(milestoneTypes)
+      .where(eq(milestoneTypes.active, true));
+    
+    if (cycleType) {
+      query.where(eq(milestoneTypes.cycleType, cycleType));
+    }
+    
+    return await query.orderBy(milestoneTypes.displayOrder, milestoneTypes.label);
+  }
+
+  async ensureReferenceDataSeeded(): Promise<void> {
+    // Seed treatment types
+    const treatmentTypesData = [
+      { id: "ivf", label: "IVF", description: "In Vitro Fertilization", displayOrder: 1 },
+      { id: "iui", label: "IUI", description: "Intrauterine Insemination", displayOrder: 2 },
+      { id: "fet", label: "Frozen embryo transfer", description: "Frozen Embryo Transfer", displayOrder: 3 },
+      { id: "egg-freezing", label: "Egg freezing", description: "Fertility Preservation", displayOrder: 4 },
+    ];
+
+    for (const item of treatmentTypesData) {
+      try {
+        await db.insert(treatmentTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') { // Ignore unique constraint violations
+          console.error(`[Storage] Error inserting treatment type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed clinics
+    const clinicsData = [
+      { id: "sydney-ivf", name: "Sydney IVF", displayOrder: 1 },
+      { id: "monash-ivf", name: "Monash IVF", displayOrder: 2 },
+      { id: "city-fertility", name: "City Fertility Centre", displayOrder: 3 },
+      { id: "fertility-first", name: "Fertility First", displayOrder: 4 },
+      { id: "genea", name: "Genea", displayOrder: 5 },
+      { id: "virtus-health", name: "Virtus Health", displayOrder: 6 },
+      { id: "adora-fertility", name: "Adora Fertility", displayOrder: 7 },
+      { id: "other", name: "Other", displayOrder: 99 },
+    ];
+
+    for (const item of clinicsData) {
+      try {
+        await db.insert(clinics).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting clinic ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed cycle types
+    const cycleTypesData = [
+      { id: "ivf-fresh", label: "IVF Fresh Cycle", displayOrder: 1 },
+      { id: "ivf-frozen", label: "IVF Frozen Cycle (FET)", displayOrder: 2 },
+      { id: "egg-freezing", label: "Egg Freezing", displayOrder: 3 },
+      { id: "iui", label: "IUI Cycle", displayOrder: 4 },
+      { id: "monitoring", label: "Monitoring Cycle", displayOrder: 5 },
+      { id: "natural", label: "Natural Cycle", displayOrder: 6 },
+    ];
+
+    for (const item of cycleTypesData) {
+      try {
+        await db.insert(cycleTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting cycle type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed event types
+    const eventTypesData = [
+      { id: "doctor_visit", label: "Clinic appointment", displayOrder: 1 },
+      { id: "test_result", label: "Lab or monitoring", displayOrder: 2 },
+      { id: "procedure", label: "Procedure", displayOrder: 3 },
+      { id: "medication", label: "Medication reminder", displayOrder: 4 },
+      { id: "general_note", label: "Other", displayOrder: 5 },
+    ];
+
+    for (const item of eventTypesData) {
+      try {
+        await db.insert(eventTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting event type ${item.id}:`, error);
+        }
+      }
+    }
+
+    // Seed milestone types for different cycle types
+    const milestoneTypesData = [
+      // IVF Fresh
+      { id: "ivf-fresh-stimulation-start", cycleType: "ivf-fresh", label: "Stimulation Started", displayOrder: 1 },
+      { id: "ivf-fresh-trigger-shot", cycleType: "ivf-fresh", label: "Trigger Shot", displayOrder: 2 },
+      { id: "ivf-fresh-egg-collection", cycleType: "ivf-fresh", label: "Egg Collection", displayOrder: 3 },
+      { id: "ivf-fresh-embryo-transfer", cycleType: "ivf-fresh", label: "Embryo Transfer", displayOrder: 4 },
+      // IVF Frozen
+      { id: "ivf-frozen-ultrasound", cycleType: "ivf-frozen", label: "Ultrasound", displayOrder: 1 },
+      { id: "ivf-frozen-monitoring-bloods", cycleType: "ivf-frozen", label: "Monitoring Bloods", displayOrder: 2 },
+      { id: "ivf-frozen-embryo-transfer", cycleType: "ivf-frozen", label: "Embryo Transfer", displayOrder: 3 },
+      { id: "ivf-frozen-beta-test", cycleType: "ivf-frozen", label: "BETA", displayOrder: 4 },
+      { id: "ivf-frozen-other", cycleType: "ivf-frozen", label: "Other", displayOrder: 5 },
+      // IUI
+      { id: "iui-procedure", cycleType: "iui", label: "IUI Procedure", displayOrder: 1 },
+      { id: "iui-beta-test", cycleType: "iui", label: "Beta Test", displayOrder: 2 },
+      { id: "iui-other", cycleType: "iui", label: "Other", displayOrder: 3 },
+    ];
+
+    for (const item of milestoneTypesData) {
+      try {
+        await db.insert(milestoneTypes).values(item);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          console.error(`[Storage] Error inserting milestone type ${item.id}:`, error);
+        }
+      }
+    }
+
+    console.log("[Storage] Reference data seeding complete");
   }
 }
 

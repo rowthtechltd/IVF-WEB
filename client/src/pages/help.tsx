@@ -50,7 +50,7 @@ export default function Help() {
               <Button
                 variant="outline"
                 className="w-full justify-start gap-3"
-                onClick={() => window.open("mailto:support@bloom.com")}
+                onClick={() => window.open("mailto:foli.ivf@gmail.com")}
                 data-testid="button-contact-support"
               >
                 <Mail className="h-5 w-5" />
@@ -115,7 +115,7 @@ export default function Help() {
               <Button
                 variant="default"
                 className="w-full"
-                onClick={() => window.open("mailto:support@bloom.com")}
+                onClick={() => window.open("mailto:foli.ivf@gmail.com")}
                 data-testid="button-email-support"
               >
                 Email Support

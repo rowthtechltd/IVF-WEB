@@ -22,7 +22,7 @@ export default function Privacy() {
           </CardHeader>
           <CardContent className="space-y-3 text-muted-foreground text-sm leading-relaxed">
             <p>
-              We collect only the information needed to provide and improve Bloom. This includes account details, health logs
+              We collect only the information needed to provide and improve Foli. This includes account details, health logs
               you choose to store, and technical data used to keep the app secure and reliable.
             </p>
             <p>
@@ -35,8 +35,8 @@ export default function Privacy() {
             </p>
             <p>
               For questions or to exercise your privacy rights, email us at{" "}
-              <a href="mailto:support@bloom.com" className="text-primary hover:underline">
-                support@bloom.com
+              <a href="mailto:foli.ivf@gmail.com" className="text-primary hover:underline">
+                foli.ivf@gmail.com
               </a>.
             </p>
           </CardContent>

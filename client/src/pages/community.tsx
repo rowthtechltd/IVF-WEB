@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Plus, Heart, MessageCircle, Star, Smile, Trash2, MoreVertical, ExternalLink, AlertCircle, Send, Search, BookOpen, Clock, ArrowRight } from "lucide-react";
+import HamburgerMenu from "@/components/hamburger-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -358,12 +359,13 @@ export default function Community() {
     <div className="min-h-screen bg-background pb-20">
       {/* Header */}
       <div className="px-6 pt-8 pb-6">
-        <Card className="rounded-2xl p-5 shadow-sm" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+        <Card className="rounded-2xl p-5 shadow-sm relative" style={{ backgroundColor: 'hsl(74, 17%, 78%)' }}>
+          <HamburgerMenu className="absolute top-5 right-3 text-white hover:bg-white/10" />
           <div className="text-center">
-            <h1 className="text-xl font-bold text-foreground mb-1" data-testid="title-community">
+            <h1 className="text-xl font-bold text-white mb-1" data-testid="title-community">
               Community & Support
             </h1>
-            <p className="text-sm text-muted-foreground" data-testid="subtitle-community">
+            <p className="text-sm text-white/80" data-testid="subtitle-community">
               Connect with your community, stay informed with articles and FAQs
             </p>
           </div>
@@ -778,7 +780,7 @@ export default function Community() {
                 <div className="flex-1">
                   <p className="text-sm font-semibold text-amber-900 mb-1.5">External Links Disclaimer</p>
                   <p className="text-xs text-amber-800 leading-relaxed">
-                    The articles below link to external websites. Bloom is not responsible for the content, accuracy, or availability of these external sites. Always consult with your healthcare provider for medical advice.
+                    The articles below link to external websites. Foli is not responsible for the content, accuracy, or availability of these external sites. Always consult with your healthcare provider for medical advice.
               </p>
                 </div>
               </div>

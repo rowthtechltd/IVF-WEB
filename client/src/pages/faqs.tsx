@@ -30,9 +30,9 @@ export default function FAQs() {
             <CardContent>
               <Accordion type="single" collapsible>
                 <AccordionItem value="q1">
-                  <AccordionTrigger>What is Bloom?</AccordionTrigger>
+                  <AccordionTrigger>What is Foli?</AccordionTrigger>
                   <AccordionContent>
-                    Bloom is a comprehensive fertility tracking application designed specifically for women going
+                    Foli is a comprehensive fertility tracking application designed specifically for women going
                     through IVF and fertility treatments in Australia. It helps you track cycles, medications,
                     symptoms, appointments, and provides community support and AI-powered assistance throughout
                     your fertility journey.
@@ -49,9 +49,9 @@ export default function FAQs() {
                 </AccordionItem>
 
                 <AccordionItem value="q3">
-                  <AccordionTrigger>Can I use Bloom for free?</AccordionTrigger>
+                  <AccordionTrigger>Can I use Foli for free?</AccordionTrigger>
                   <AccordionContent>
-                    Yes, Bloom offers a free tier with core tracking features. Premium features may be available
+                    Yes, Foli offers a free tier with core tracking features. Premium features may be available
                     in the future for additional functionality. Check the app for current pricing and feature
                     availability.
                   </AccordionContent>
@@ -69,7 +69,7 @@ export default function FAQs() {
                 <AccordionItem value="q4">
                   <AccordionTrigger>What types of cycles can I track?</AccordionTrigger>
                   <AccordionContent>
-                    Bloom supports tracking for IVF (In Vitro Fertilization), IUI (Intrauterine Insemination),
+                    Foli supports tracking for IVF (In Vitro Fertilization), IUI (Intrauterine Insemination),
                     FET (Frozen Embryo Transfer), and Egg Freezing cycles. You can track multiple cycles and
                     view your complete treatment history.
                   </AccordionContent>
@@ -78,7 +78,7 @@ export default function FAQs() {
                 <AccordionItem value="q5">
                   <AccordionTrigger>How do medication reminders work?</AccordionTrigger>
                   <AccordionContent>
-                    When you add a medication and enable reminders, Bloom will send you notifications at the
+                    When you add a medication and enable reminders, Foli will send you notifications at the
                     specified times to remind you to take your medication. You can customize reminder times
                     and frequency based on your medication schedule.
                   </AccordionContent>
@@ -279,7 +279,7 @@ export default function FAQs() {
               <Button
                 variant="default"
                 className="w-full"
-                onClick={() => window.open("mailto:support@bloom.com")}
+                onClick={() => window.open("mailto:foli.ivf@gmail.com")}
                 data-testid="button-contact-support"
               >
                 Contact Support

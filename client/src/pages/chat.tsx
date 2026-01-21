@@ -60,7 +60,16 @@ export default function Chat() {
   const handleSendMessage = (content: string = newMessage) => {
     if (!content.trim()) return;
     
-    sendMessageMutation.mutate(content);
+    // Feature is coming soon - show message instead of sending
+    toast({
+      title: "Coming Soon",
+      description: "The AI chat feature is currently under development. Please check back soon!",
+      variant: "default",
+    });
+    return;
+    
+    // Disabled for now
+    // sendMessageMutation.mutate(content);
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -110,7 +119,7 @@ export default function Chat() {
             </Button>
           </Link>
           <div>
-            <h1 className="font-semibold" data-testid="title-assistant">Bloom Assistant</h1>
+            <h1 className="font-semibold" data-testid="title-assistant">Foli Assistant</h1>
             <p className="text-xs text-muted-foreground" data-testid="subtitle-assistant">AI-powered support</p>
           </div>
         </div>
@@ -118,86 +127,33 @@ export default function Chat() {
       </div>
       
       {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto px-6 py-6 pb-32 space-y-6">
-        {isLoading ? (
-          <div className="flex justify-center py-8">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          </div>
-        ) : messages.length === 0 ? (
-          <div className="flex items-start space-x-3">
-            <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-              <Bot className="text-primary-foreground" size={16} />
+      <div className="flex-1 overflow-y-auto px-6 py-6 pb-32">
+        {/* Coming Soon Message - Centered */}
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <div className="max-w-sm w-full">
+            <div className="flex justify-center mb-4">
+              <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center">
+                <Bot className="text-primary" size={32} />
+              </div>
             </div>
-            <div className="flex-1">
-              <Card className="rounded-2xl rounded-tl-sm p-4 shadow-sm">
-                <p className="text-sm text-card-foreground" data-testid="welcome-message">
-                  Hi! I'm here to support you through your IVF journey. How can I help you today?
+            <Card className="rounded-2xl p-6 shadow-sm bg-muted/50 border-2 border-dashed border-muted-foreground/30">
+              <div className="text-center">
+                <p className="text-xl font-semibold text-foreground mb-3" data-testid="coming-soon-title">
+                  Coming Soon
                 </p>
-              </Card>
-              <p className="text-xs text-muted-foreground mt-1" data-testid="welcome-timestamp">Just now</p>
-            </div>
-          </div>
-        ) : (
-          messages.map((message, index) => (
-            <div 
-              key={message.id || index} 
-              className={`flex items-start space-x-3 ${message.role === 'user' ? 'justify-end' : ''}`}
-              data-testid={`message-${message.role}-${index}`}
-            >
-              {message.role === 'assistant' && (
-                <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                  <Bot className="text-primary-foreground" size={16} />
-                </div>
-              )}
-              
-              <div className={`flex-1 ${message.role === 'user' ? 'max-w-xs ml-12' : ''}`}>
-                <Card className={`rounded-2xl p-4 shadow-sm ${
-                  message.role === 'user' 
-                    ? 'bg-primary text-primary-foreground rounded-tr-sm' 
-                    : 'rounded-tl-sm'
-                }`}>
-                  <p className="text-sm whitespace-pre-wrap" data-testid={`message-content-${index}`}>
-                    {message.content}
-                  </p>
-                </Card>
-                <p className={`text-xs text-muted-foreground mt-1 ${
-                  message.role === 'user' ? 'text-right' : ''
-                }`} data-testid={`message-time-${index}`}>
-                  {formatTime(message.createdAt || new Date())}
+                <p className="text-sm text-muted-foreground leading-relaxed" data-testid="coming-soon-message">
+                  The AI chat feature is currently under development. We're working hard to bring you an intelligent assistant to support your IVF journey. Check back soon!
                 </p>
               </div>
-              
-              {message.role === 'user' && (
-                <div className="w-8 h-8 bg-secondary rounded-full flex items-center justify-center flex-shrink-0">
-                  <User className="text-secondary-foreground" size={16} />
-                </div>
-              )}
-            </div>
-          ))
-        )}
-        
-        {sendMessageMutation.isPending && (
-          <div className="flex items-start space-x-3">
-            <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-              <Bot className="text-primary-foreground" size={16} />
-            </div>
-            <div className="flex-1">
-              <Card className="rounded-2xl rounded-tl-sm p-4 shadow-sm">
-                <div className="flex space-x-1">
-                  <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce"></div>
-                  <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                  <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                </div>
-              </Card>
-            </div>
+            </Card>
           </div>
-        )}
+        </div>
         
         <div ref={messagesEndRef} />
       </div>
       
-      {/* Quick Suggestions */}
-      {!sendMessageMutation.isPending && (
+      {/* Quick Suggestions - Disabled for Coming Soon */}
+      {false && !sendMessageMutation.isPending && (
         <div className="px-6 mb-6">
           <p className="text-sm font-medium text-foreground mb-3" data-testid="suggestions-title">Quick questions:</p>
           <div className="space-y-2">
@@ -222,22 +178,22 @@ export default function Chat() {
           <div className="flex-1 relative">
             <Input
               type="text"
-              placeholder="Ask me anything about IVF..."
+              placeholder="Coming Soon - AI chat feature"
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
               onKeyPress={handleKeyPress}
-              disabled={sendMessageMutation.isPending}
-              className="w-full bg-card border border-border rounded-2xl pl-4 pr-12 py-4 text-foreground text-sm"
+              disabled={true}
+              className="w-full bg-muted/50 border border-border rounded-2xl pl-4 pr-12 py-4 text-muted-foreground text-sm cursor-not-allowed"
               data-testid="input-message"
             />
             <Button
               onClick={() => handleSendMessage()}
-              disabled={!newMessage.trim() || sendMessageMutation.isPending}
+              disabled={true}
               size="icon"
-              className="absolute right-3 top-1/2 transform -translate-y-1/2 w-8 h-8 bg-primary rounded-full"
+              className="absolute right-3 top-1/2 transform -translate-y-1/2 w-8 h-8 bg-muted rounded-full cursor-not-allowed"
               data-testid="button-send"
             >
-              <Send className="text-primary-foreground" size={16} />
+              <Send className="text-muted-foreground" size={16} />
             </Button>
           </div>
         </div>

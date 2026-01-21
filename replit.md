@@ -1,6 +1,6 @@
 # Overview
 
-Bloom is a mobile-first web application designed to support women going through IVF and fertility treatments in Australia. The app provides comprehensive tracking of treatment cycles, medications, symptoms, and appointments, alongside community features and an AI-powered assistant for emotional support and guidance.
+Foli is a mobile-first web application designed to support women going through IVF and fertility treatments in Australia. The app provides comprehensive tracking of treatment cycles, medications, symptoms, and appointments, alongside community features and an AI-powered assistant for emotional support and guidance.
 
 The application serves as a supportive companion throughout the fertility journey, offering features for cycle monitoring, doctor reviews, community forums, and personalized insights powered by OpenAI's GPT-5 model.
 
