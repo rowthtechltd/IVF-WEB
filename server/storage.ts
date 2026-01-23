@@ -24,6 +24,7 @@ import {
   cycleTypes,
   eventTypes,
   milestoneTypes,
+  contentBlocks,
   type User,
   type UpsertUser,
   type Cycle,
@@ -58,6 +59,8 @@ import {
   type CycleType,
   type EventType,
   type MilestoneType,
+  type ContentBlock,
+  type InsertContentBlock,
   type InsertForumComment,
   type ForumPostReaction,
   type InsertForumPostReaction,
@@ -78,6 +81,8 @@ import { innerJoin } from "drizzle-orm";
 import { CYCLE_STAGE_TEMPLATE_SEED, CYCLE_TEMPLATE_META } from "./cycleTemplateData";
 import { MEDICATION_INFO_SEED } from "./medicationInfoData";
 import { EDUCATIONAL_CONTENT_SEED } from "./educationalContentData";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { DOCTOR_DATA_SEED } from "./doctorData";
 
 export interface CycleTemplateMilestone {
@@ -98,6 +103,66 @@ export interface CycleTemplateDefinition {
   duration: number;
   milestones: CycleTemplateMilestone[];
 }
+
+const normalizeCsvValue = (value?: string | null) => (value ?? "").trim();
+
+const parseCsvRows = (input: string): string[][] => {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i];
+
+    if (inQuotes) {
+      if (char === "\"") {
+        const next = input[i + 1];
+        if (next === "\"") {
+          field += "\"";
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+
+    if (char === "\"") {
+      inQuotes = true;
+      continue;
+    }
+
+    if (char === ",") {
+      row.push(field);
+      field = "";
+      continue;
+    }
+
+    if (char === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      continue;
+    }
+
+    if (char === "\r") {
+      continue;
+    }
+
+    field += char;
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows;
+};
 
 export interface IStorage {
   // User operations - mandatory for Replit Auth
@@ -144,6 +209,11 @@ export interface IStorage {
   getEventTypes(): Promise<EventType[]>;
   getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]>;
   ensureReferenceDataSeeded(): Promise<void>;
+
+  // Content blocks (personalized insights)
+  getContentBlocks(cycleTemplateId?: string): Promise<ContentBlock[]>;
+  getContentBlockByMilestone(cycleTemplateId: string, milestoneName: string): Promise<ContentBlock | undefined>;
+  ensureContentBlocksSeeded(): Promise<void>;
 
   // Symptom operations
   getCycleSymptoms(cycleId: string): Promise<Symptom[]>;
@@ -275,9 +345,10 @@ export class DatabaseStorage implements IStorage {
     const expectedCount = CYCLE_STAGE_TEMPLATE_SEED.length;
 
     const sentinelStages = [
-      { stage: "Menstrual Cycle Start (Day 1)", cycleType: "ivf_fresh" },
-      { stage: "Pregnancy Blood Test (BETA)", cycleType: "ivf_fresh" },
-      { stage: "Frozen Embryo Transfer", cycleType: "ivf_frozen" },
+      { stage: "Cycle day 1", cycleType: "ivf_fresh" },
+      { stage: "Pregnancy blood test", cycleType: "ivf_fresh" },
+      { stage: "Embryo transfer", cycleType: "ivf_frozen" },
+      { stage: "Eggs frozen", cycleType: "egg_freezing" },
     ];
 
     let needsRefresh = forceRefresh || existingCount !== expectedCount;
@@ -2071,20 +2142,9 @@ export class DatabaseStorage implements IStorage {
       .replace(/^-+|-+$/g, "");
   }
 
-  private buildMilestoneNotes(template: CycleStageTemplate): string {
-    const parts: string[] = [];
-
-    if (template.medicalDetails) {
-      parts.push(`Medical details: ${template.medicalDetails}`);
-    }
-    if (template.monitoringProcedures) {
-      parts.push(`Monitoring: ${template.monitoringProcedures}`);
-    }
-    if (template.patientInsights) {
-      parts.push(`Patient insights: ${template.patientInsights}`);
-    }
-
-    return parts.join("\n\n");
+  private buildMilestoneNotes(_template: CycleStageTemplate): string {
+    // Do not prefill milestone notes; keep this for user-entered notes only.
+    return "";
   }
 
   private async createTemplateMilestonesForCycle(cycle: Cycle): Promise<void> {
@@ -2121,19 +2181,7 @@ export class DatabaseStorage implements IStorage {
         asc(cycleStageTemplates.stage),
       );
 
-    // For Egg Freezing, only include milestones up to and including egg collection
-    if (normalizedType === "egg_freezing" || normalizedType === "egg-freezing") {
-      templateStages = templateStages.filter((stage) => {
-        const stageLower = stage.stage.toLowerCase();
-        return (
-          stageLower.includes("menstrual") ||
-          stageLower.includes("stimulation") ||
-          stageLower.includes("trigger") ||
-          stageLower.includes("egg collection") ||
-          stageLower.includes("egg collection & freezing")
-        );
-      });
-    }
+    // Egg Freezing should include all milestones from the template
 
     // Add donor conception milestones if applicable
     if (cycle.donorConception) {
@@ -2518,7 +2566,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(cycleTypes)
       .where(eq(cycleTypes.active, true))
-      .orderBy(cycleTypes.displayOrder, cycleTypes.label);
+      .orderBy(asc(cycleTypes.displayOrder));
   }
 
   async getEventTypes(): Promise<EventType[]> {
@@ -2543,21 +2591,29 @@ export class DatabaseStorage implements IStorage {
   }
 
   async ensureReferenceDataSeeded(): Promise<void> {
-    // Seed treatment types
+    // Seed treatment types - Updated from Excel/Clinical Document
     const treatmentTypesData = [
       { id: "ivf", label: "IVF", description: "In Vitro Fertilization", displayOrder: 1 },
       { id: "iui", label: "IUI", description: "Intrauterine Insemination", displayOrder: 2 },
-      { id: "fet", label: "Frozen embryo transfer", description: "Frozen Embryo Transfer", displayOrder: 3 },
-      { id: "egg-freezing", label: "Egg freezing", description: "Fertility Preservation", displayOrder: 4 },
+      { id: "fet", label: "Frozen Embryo Transfer", description: "Frozen Embryo Transfer (FET)", displayOrder: 3 },
+      { id: "egg-freezing", label: "Egg Freezing", description: "Fertility Preservation", displayOrder: 4 },
+      { id: "donor-conception", label: "Donor Conception", description: "Conception using donor sperm or eggs", displayOrder: 5 },
     ];
 
     for (const item of treatmentTypesData) {
       try {
-        await db.insert(treatmentTypes).values(item);
+        await db.insert(treatmentTypes).values(item)
+          .onConflictDoUpdate({
+            target: treatmentTypes.id,
+            set: {
+              label: item.label,
+              description: item.description,
+              displayOrder: item.displayOrder,
+              updatedAt: new Date(),
+            },
+          });
       } catch (error: any) {
-        if (error?.code !== '23505') { // Ignore unique constraint violations
-          console.error(`[Storage] Error inserting treatment type ${item.id}:`, error);
-        }
+        console.error(`[Storage] Error upserting treatment type ${item.id}:`, error);
       }
     }
 
@@ -2575,31 +2631,56 @@ export class DatabaseStorage implements IStorage {
 
     for (const item of clinicsData) {
       try {
-        await db.insert(clinics).values(item);
+        await db.insert(clinics).values(item)
+          .onConflictDoUpdate({
+            target: clinics.id,
+            set: {
+              name: item.name,
+              displayOrder: item.displayOrder,
+              updatedAt: new Date(),
+            },
+          });
       } catch (error: any) {
-        if (error?.code !== '23505') {
-          console.error(`[Storage] Error inserting clinic ${item.id}:`, error);
-        }
+        console.error(`[Storage] Error upserting clinic ${item.id}:`, error);
       }
     }
 
-    // Seed cycle types
+    // Seed cycle types - Updated from CSV data
+    // Order: FET, IVF Cycle, IUI Cycle, Egg Freezing
     const cycleTypesData = [
-      { id: "ivf-fresh", label: "IVF Fresh Cycle", displayOrder: 1 },
-      { id: "ivf-frozen", label: "IVF Frozen Cycle (FET)", displayOrder: 2 },
-      { id: "egg-freezing", label: "Egg Freezing", displayOrder: 3 },
-      { id: "iui", label: "IUI Cycle", displayOrder: 4 },
-      { id: "monitoring", label: "Monitoring Cycle", displayOrder: 5 },
-      { id: "natural", label: "Natural Cycle", displayOrder: 6 },
+      { id: "ivf-frozen", label: "FET", displayOrder: 1, active: true },
+      { id: "ivf-fresh", label: "IVF Cycle", displayOrder: 2, active: true },
+      { id: "iui", label: "IUI Cycle", displayOrder: 3, active: true },
+      { id: "egg-freezing", label: "Egg Freezing", displayOrder: 4, active: true },
     ];
 
+    // Deactivate unwanted cycle types
+    const unwantedCycleTypes = ["donor-conception", "monitoring", "natural"];
+    for (const id of unwantedCycleTypes) {
+      try {
+        await db.update(cycleTypes)
+          .set({ active: false, updatedAt: new Date() })
+          .where(eq(cycleTypes.id, id));
+      } catch (error: any) {
+        // Ignore if cycle type doesn't exist
+      }
+    }
+
+    // Upsert the active cycle types
     for (const item of cycleTypesData) {
       try {
-        await db.insert(cycleTypes).values(item);
+        await db.insert(cycleTypes).values(item)
+          .onConflictDoUpdate({
+            target: cycleTypes.id,
+            set: {
+              label: item.label,
+              displayOrder: item.displayOrder,
+              active: item.active,
+              updatedAt: new Date(),
+            },
+          });
       } catch (error: any) {
-        if (error?.code !== '23505') {
-          console.error(`[Storage] Error inserting cycle type ${item.id}:`, error);
-        }
+        console.error(`[Storage] Error upserting cycle type ${item.id}:`, error);
       }
     }
 
@@ -2614,44 +2695,219 @@ export class DatabaseStorage implements IStorage {
 
     for (const item of eventTypesData) {
       try {
-        await db.insert(eventTypes).values(item);
+        await db.insert(eventTypes).values(item)
+          .onConflictDoUpdate({
+            target: eventTypes.id,
+            set: {
+              label: item.label,
+              displayOrder: item.displayOrder,
+              updatedAt: new Date(),
+            },
+          });
       } catch (error: any) {
-        if (error?.code !== '23505') {
-          console.error(`[Storage] Error inserting event type ${item.id}:`, error);
-        }
+        console.error(`[Storage] Error upserting event type ${item.id}:`, error);
       }
     }
 
-    // Seed milestone types for different cycle types
+    // Seed milestone types - Updated from CSV data (column E: milestone_name)
     const milestoneTypesData = [
-      // IVF Fresh
-      { id: "ivf-fresh-stimulation-start", cycleType: "ivf-fresh", label: "Stimulation Started", displayOrder: 1 },
-      { id: "ivf-fresh-trigger-shot", cycleType: "ivf-fresh", label: "Trigger Shot", displayOrder: 2 },
-      { id: "ivf-fresh-egg-collection", cycleType: "ivf-fresh", label: "Egg Collection", displayOrder: 3 },
-      { id: "ivf-fresh-embryo-transfer", cycleType: "ivf-fresh", label: "Embryo Transfer", displayOrder: 4 },
-      // IVF Frozen
-      { id: "ivf-frozen-ultrasound", cycleType: "ivf-frozen", label: "Ultrasound", displayOrder: 1 },
-      { id: "ivf-frozen-monitoring-bloods", cycleType: "ivf-frozen", label: "Monitoring Bloods", displayOrder: 2 },
-      { id: "ivf-frozen-embryo-transfer", cycleType: "ivf-frozen", label: "Embryo Transfer", displayOrder: 3 },
-      { id: "ivf-frozen-beta-test", cycleType: "ivf-frozen", label: "BETA", displayOrder: 4 },
-      { id: "ivf-frozen-other", cycleType: "ivf-frozen", label: "Other", displayOrder: 5 },
-      // IUI
-      { id: "iui-procedure", cycleType: "iui", label: "IUI Procedure", displayOrder: 1 },
-      { id: "iui-beta-test", cycleType: "iui", label: "Beta Test", displayOrder: 2 },
-      { id: "iui-other", cycleType: "iui", label: "Other", displayOrder: 3 },
+      // IVF Cycle milestones (from CSV)
+      { id: "ivf-day1-period", cycleType: "ivf-fresh", label: "Cycle day 1", displayOrder: 1 },
+      { id: "ivf-baseline-bloods", cycleType: "ivf-fresh", label: "Baseline blood test", displayOrder: 2 },
+      { id: "ivf-stimulation-start", cycleType: "ivf-fresh", label: "Stimulation injections start", displayOrder: 3 },
+      { id: "ivf-monitoring-bloods", cycleType: "ivf-fresh", label: "Monitoring blood test", displayOrder: 4 },
+      { id: "ivf-monitoring-scan", cycleType: "ivf-fresh", label: "Monitoring ultrasound", displayOrder: 5 },
+      { id: "ivf-antagonist-start", cycleType: "ivf-fresh", label: "Antagonist injections start", displayOrder: 6 },
+      { id: "ivf-trigger", cycleType: "ivf-fresh", label: "Trigger injection", displayOrder: 7 },
+      { id: "ivf-egg-retrieval", cycleType: "ivf-fresh", label: "Egg retrieval", displayOrder: 8 },
+      { id: "ivf-embryo-transfer", cycleType: "ivf-fresh", label: "Embryo transfer", displayOrder: 9 },
+      { id: "ivf-embryo-freeze", cycleType: "ivf-fresh", label: "Embryos frozen", displayOrder: 10 },
+      { id: "ivf-pregnancy-test", cycleType: "ivf-fresh", label: "Pregnancy blood test", displayOrder: 11 },
+      // FET milestones (from CSV - column E)
+      { id: "fet-day1-period", cycleType: "ivf-frozen", label: "Cycle day 1", displayOrder: 1 },
+      { id: "fet-monitoring-bloods", cycleType: "ivf-frozen", label: "Monitoring blood test", displayOrder: 2 },
+      { id: "fet-monitoring-scan", cycleType: "ivf-frozen", label: "Monitoring ultrasound", displayOrder: 3 },
+      { id: "fet-lh-ov", cycleType: "ivf-frozen", label: "Ovulation detected", displayOrder: 4 },
+      { id: "fet-trigger", cycleType: "ivf-frozen", label: "Medication starts", displayOrder: 5 },
+      { id: "fet-progesterone-start", cycleType: "ivf-frozen", label: "Trigger injection", displayOrder: 6 },
+      { id: "fet-transfer", cycleType: "ivf-frozen", label: "Embryo transfer", displayOrder: 7 },
+      { id: "fet-pregnancy-test", cycleType: "ivf-frozen", label: "Pregnancy blood test", displayOrder: 8 },
+      // IUI Cycle milestones (from CSV)
+      { id: "iui-day1-period", cycleType: "iui", label: "Cycle day 1", displayOrder: 1 },
+      { id: "iui-baseline-bloods", cycleType: "iui", label: "Baseline blood test", displayOrder: 2 },
+      { id: "iui-monitoring-bloods", cycleType: "iui", label: "Monitoring blood test", displayOrder: 3 },
+      { id: "iui-monitoring-scan", cycleType: "iui", label: "Monitoring ultrasound", displayOrder: 4 },
+      { id: "iui-trigger", cycleType: "iui", label: "Trigger injection", displayOrder: 5 },
+      { id: "iui-insemination", cycleType: "iui", label: "Insemination (IUI)", displayOrder: 6 },
+      { id: "iui-progesterone-start", cycleType: "iui", label: "Medication starts", displayOrder: 7 },
+      { id: "iui-pregnancy-test", cycleType: "iui", label: "Pregnancy blood test", displayOrder: 8 },
+      // Egg Freezing milestones (from CSV)
+      { id: "egg-freez-day1-period", cycleType: "egg-freezing", label: "Cycle day 1", displayOrder: 1 },
+      { id: "egg-freez-baseline-bloods", cycleType: "egg-freezing", label: "Baseline blood test", displayOrder: 2 },
+      { id: "egg-freez-stimulation-start", cycleType: "egg-freezing", label: "Stimulation injections start", displayOrder: 3 },
+      { id: "egg-freez-monitoring-bloods", cycleType: "egg-freezing", label: "Monitoring blood test", displayOrder: 4 },
+      { id: "egg-freez-monitoring-scan", cycleType: "egg-freezing", label: "Monitoring ultrasound", displayOrder: 5 },
+      { id: "egg-freez-antagonist-start", cycleType: "egg-freezing", label: "Antagonist injections start", displayOrder: 6 },
+      { id: "egg-freez-trigger", cycleType: "egg-freezing", label: "Trigger injection", displayOrder: 7 },
+      { id: "egg-freez-retrieval", cycleType: "egg-freezing", label: "Egg retrieval", displayOrder: 8 },
+      { id: "egg-freez-egg-freeze", cycleType: "egg-freezing", label: "Eggs frozen", displayOrder: 9 },
     ];
 
     for (const item of milestoneTypesData) {
       try {
-        await db.insert(milestoneTypes).values(item);
+        await db.insert(milestoneTypes).values(item)
+          .onConflictDoUpdate({
+            target: milestoneTypes.id,
+            set: {
+              cycleType: item.cycleType,
+              label: item.label,
+              displayOrder: item.displayOrder,
+              updatedAt: new Date(),
+            },
+          });
       } catch (error: any) {
-        if (error?.code !== '23505') {
-          console.error(`[Storage] Error inserting milestone type ${item.id}:`, error);
-        }
+        console.error(`[Storage] Error upserting milestone type ${item.id}:`, error);
       }
     }
 
     console.log("[Storage] Reference data seeding complete");
+  }
+
+  async getContentBlocks(cycleTemplateId?: string): Promise<ContentBlock[]> {
+    await ensureDbInitialized();
+    const baseQuery = db.select().from(contentBlocks);
+
+    const records = cycleTemplateId
+      ? await baseQuery
+          .where(eq(contentBlocks.cycleTemplateId, cycleTemplateId))
+          .orderBy(asc(contentBlocks.milestoneOrder), asc(contentBlocks.milestoneName))
+      : await baseQuery.orderBy(
+          asc(contentBlocks.cycleTemplateId),
+          asc(contentBlocks.milestoneOrder),
+          asc(contentBlocks.milestoneName),
+        );
+
+    return records;
+  }
+
+  async getContentBlockByMilestone(
+    cycleTemplateId: string,
+    milestoneName: string,
+  ): Promise<ContentBlock | undefined> {
+    await ensureDbInitialized();
+    const [block] = await db
+      .select()
+      .from(contentBlocks)
+      .where(
+        and(
+          eq(contentBlocks.cycleTemplateId, cycleTemplateId),
+          ilike(contentBlocks.milestoneName, milestoneName),
+        ),
+      )
+      .limit(1);
+    return block;
+  }
+
+  async ensureContentBlocksSeeded(): Promise<void> {
+    await ensureDbInitialized();
+
+    const csvPath = path.resolve(
+      process.cwd(),
+      "datafiles",
+      "IVF App Data - ContentBlocks.csv",
+    );
+
+    let csvText = "";
+    try {
+      csvText = await fs.readFile(csvPath, "utf8");
+    } catch (error) {
+      console.error("[Storage] Unable to read ContentBlocks CSV:", error);
+      return;
+    }
+
+    const rows = parseCsvRows(csvText);
+    if (rows.length < 2) {
+      console.warn("[Storage] ContentBlocks CSV is empty");
+      return;
+    }
+
+    const header = rows[0].map((value) => value.trim());
+    const indexOf = (name: string) => header.indexOf(name);
+
+    const idx = {
+      milestoneId: indexOf("milestone_id"),
+      cycleTemplateId: indexOf("cycle_template_id"),
+      milestoneOrder: indexOf("milestone_order"),
+      expectedDayOffset: indexOf("expected_day_offset"),
+      milestoneName: indexOf("milestone_name"),
+      milestoneType: indexOf("milestone_type"),
+      notificationTitle: indexOf("notification_title"),
+      milestoneDetails: indexOf("milestone_details"),
+      medicalInformation: indexOf(
+        "personalised insights (dashboard) - medical_information",
+      ),
+      whatToExpect: indexOf("personalised insights (dashboard) what_to_expect"),
+      todaysTips: indexOf("personalised insights (dashboard) todays_tips"),
+    };
+
+    for (const row of rows.slice(1)) {
+      const milestoneId = normalizeCsvValue(row[idx.milestoneId]);
+      if (!milestoneId) continue;
+
+      const milestoneOrderValue = Number(
+        normalizeCsvValue(row[idx.milestoneOrder]) || 0,
+      );
+      const expectedDayOffsetValue = Number(
+        normalizeCsvValue(row[idx.expectedDayOffset]) || 0,
+      );
+
+      const item: InsertContentBlock = {
+        id: milestoneId,
+        cycleTemplateId: normalizeCsvValue(row[idx.cycleTemplateId]),
+        milestoneName: normalizeCsvValue(row[idx.milestoneName]),
+        milestoneType: normalizeCsvValue(row[idx.milestoneType]) || null,
+        notificationTitle: normalizeCsvValue(row[idx.notificationTitle]) || null,
+        milestoneDetails: normalizeCsvValue(row[idx.milestoneDetails]) || null,
+        medicalInformation: normalizeCsvValue(row[idx.medicalInformation]) || null,
+        whatToExpect: normalizeCsvValue(row[idx.whatToExpect]) || null,
+        todaysTips: normalizeCsvValue(row[idx.todaysTips]) || null,
+        milestoneOrder: Number.isNaN(milestoneOrderValue)
+          ? 0
+          : milestoneOrderValue,
+        expectedDayOffset: Number.isNaN(expectedDayOffsetValue)
+          ? null
+          : expectedDayOffsetValue,
+      };
+
+      try {
+        await db
+          .insert(contentBlocks)
+          .values(item)
+          .onConflictDoUpdate({
+            target: contentBlocks.id,
+            set: {
+              cycleTemplateId: item.cycleTemplateId,
+              milestoneName: item.milestoneName,
+              milestoneType: item.milestoneType,
+              notificationTitle: item.notificationTitle,
+              milestoneDetails: item.milestoneDetails,
+              medicalInformation: item.medicalInformation,
+              whatToExpect: item.whatToExpect,
+              todaysTips: item.todaysTips,
+              milestoneOrder: item.milestoneOrder,
+              expectedDayOffset: item.expectedDayOffset,
+              updatedAt: new Date(),
+            },
+          });
+      } catch (error) {
+        console.error(
+          `[Storage] Error upserting content block ${item.id}:`,
+          error,
+        );
+      }
+    }
+
+    console.log("[Storage] Content blocks seeding complete");
   }
 }
 

@@ -47,146 +47,228 @@ export interface CycleStageTemplateSeed extends InsertCycleStageTemplate {
 const IVF_FRESH_TEMPLATE: CycleStageTemplateSeed[] = [
   {
     cycleType: "ivf_fresh",
-    stage: "Menstrual Cycle Start (Day 1)",
+    stage: "Cycle day 1",
     dayLabel: "Day 1",
     dayStart: 1,
     dayEnd: 1,
     medicalDetails:
-      "Day 1 is marked by full menstrual flow before midday and signals the official start of your stimulation cycle.",
-    monitoringProcedures: "Baseline ultrasound and bloodwork confirm ovaries are resting before medication begins.",
-    patientInsights: "Log the exact time bleeding starts and contact your clinic if you are unsure about the timing.",
+      "Progesterone and estrogen levels drop, triggering the uterine lining to shed. By around day 5, FSH and estrogen begin to rise, promoting follicle growth in the ovaries and rebuilding the endometrium",
+    monitoringProcedures: "Day 1 period marks the start of a new cycle.",
+    patientInsights: "During early follicular days 1-5, low hormones often bring fatigue, cramps, bloating, and low or irritable moods, though energy may start lifting by day 5 as estrogen rises.",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Stimulation Start",
-    dayLabel: "Days 2–3",
+    stage: "Baseline blood test",
+    dayLabel: "Day 2",
     dayStart: 2,
+    dayEnd: 2,
+    medicalDetails:
+      "Baseline IVF blood test measures FSH, estradiol, LH, and progesterone to confirm cycle start before launching stimulation injections.",
+    monitoringProcedures: "Blood test to check baseline hormones to prepare for stims.",
+    patientInsights:
+      "You may feel typical early period symptoms like cramps or fatigue, plus brief arm soreness from the blood draw, with no major shifts yet.",
+  },
+  {
+    cycleType: "ivf_fresh",
+    stage: "Stimulation injections start",
+    dayLabel: "Day 3",
+    dayStart: 3,
     dayEnd: 3,
     medicalDetails:
-      "Daily hormone injections (FSH with or without antagonist) encourage multiple follicles to develop simultaneously.",
-    monitoringProcedures: "Nurse education for self-injection technique plus medication timetable review.",
+      "Daily FSH/LH injections work to recruit multiple ovarian follicles to grow mature eggs for IVF retrieval.",
+    monitoringProcedures: "Start stimulation medication",
     patientInsights:
-      "Expect mild bloating, mood swings, or headaches as estrogen rises. Rotate injection sites and stay hydrated.",
+      "You may feel bloating, mild ovarian tenderness, or fatigue as follicles enlarge, with energy still low from early cycle but mood lifting soon.",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Monitoring Scans",
-    dayLabel: "Days 5–7",
-    dayStart: 5,
+    stage: "Monitoring blood test",
+    dayLabel: "Day 6",
+    dayStart: 6,
+    dayEnd: 6,
+    medicalDetails:
+      "Multiple follicles grow under FSH stimulation, ovaries enlarge slightly, and estrogen surges to prepare eggs and thicken the uterine lining",
+    monitoringProcedures: "Blood test checks hormone levels to track stim medication and rising estradiol and LH.",
+    patientInsights:
+      "You may feel increasing bloating, ovarian fullness or tenderness, mood swings from high estrogen, and fatigue, with possible headaches or breast sensitivity.",
+  },
+  {
+    cycleType: "ivf_fresh",
+    stage: "Monitoring ultrasound",
+    dayLabel: "Day 6",
+    dayStart: 6,
+    dayEnd: 6,
+    medicalDetails:
+      "Follicles grow under FSH meds, ovaries enlarge slightly, and rising estrogen prepares multiple eggs while thickening the uterine lining",
+    monitoringProcedures: "A transvaginal probe is used to measure follicle sizes, count developing eggs, and check endometrial thickness for optimal timing.",
+    patientInsights:
+      "You may feel increasing bloating, ovarian fullness or tenderness, mood swings from high estrogen, and fatigue, with possible headaches or breast sensitivity.",
+  },
+  {
+    cycleType: "ivf_fresh",
+    stage: "Antagonist injections start",
+    dayLabel: "Day 7",
+    dayStart: 7,
     dayEnd: 7,
     medicalDetails:
-      "Ultrasound and blood tests track follicle size (aiming for 17–22mm) and hormone response to adjust medication doses.",
-    monitoringProcedures: "Transvaginal ultrasound plus bloods every few days; antagonist may begin to prevent early ovulation.",
+      "Follicles continue growing under FSH stimulation while the antagonist suppresses LH to prevent premature ovulation.",
+    monitoringProcedures: "Antagonist injections are introduced to block premature LH surges, preventing early ovulation while follicles continue maturing.",
     patientInsights:
-      "Scans are quick but frequent—wear comfortable clothes and keep snacks for after blood draws if you feel light-headed.",
+      "You may notice slightly more bloating or injection site reactions alongside ongoing ovarian fullness and rising estrogen effects like mood swings or breast tenderness.",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Trigger Injection",
-    dayLabel: "Day 12",
-    dayStart: 12,
-    dayEnd: 12,
+    stage: "Trigger injection",
+    dayLabel: "Day 11",
+    dayStart: 11,
+    dayEnd: 11,
     medicalDetails:
-      "hCG or Lupron trigger matures eggs precisely 34–36 hours before egg collection; timing is critical for retrieval.",
-    monitoringProcedures: "Clinic confirms trigger timing and provides written instructions and reminders.",
+      "Trigger shot mimics the natural LH surge, prompting the ovaries to finalise egg maturation and detach the egg from the follicle wall about 36 hours later.",
+    monitoringProcedures: "Trigger injection ensures ovulation occurs at the right time.",
     patientInsights:
-      "Set multiple alarms and involve a support person if possible to double-check timing and reduce nerves.",
+      "You may notice slightly more bloating or injection site reactions alongside ongoing ovarian fullness and rising estrogen effects like mood swings or breast tenderness.",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Egg Collection",
-    dayLabel: "Day 14",
-    dayStart: 14,
-    dayEnd: 14,
+    stage: "Egg retrieval",
+    dayLabel: "Day 13",
+    dayStart: 13,
+    dayEnd: 13,
     medicalDetails:
-      "Eggs are aspirated via ultrasound-guided procedure under light anaesthetic—typically 20–30 minutes start to finish.",
-    monitoringProcedures: "Day-surgery admission with sedation, IV fluids, and recovery monitoring before discharge.",
+      "Ovaries are at peak size with eggs collected for lab fertilization, while the body begins corpus luteum formation and rising progesterone.",
+    monitoringProcedures: "Egg retrieval uses a needle guided by ultrasound to aspirate mature eggs from ovarian follicles under light sedation.",
     patientInsights:
-      "Plan a rest day, arrange transport home, and have a heat pack plus light meals ready for post-procedure comfort.",
+      "You may feel groggy post-sedation, bloated or crampy from ovarian fullness, with possible spotting, nausea, or fatigue from OHSS risk",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Fertilisation Update",
-    dayLabel: "Day 15",
-    dayStart: 15,
-    dayEnd: 15,
+    stage: "Embryo transfer",
+    dayLabel: "Day 19",
+    dayStart: 19,
+    dayEnd: 19,
     medicalDetails:
-      "Embryologists confirm how many eggs matured, fertilised, and are progressing in the lab (standard IVF or ICSI).",
-    monitoringProcedures: "Daily lab monitoring with phone or SMS updates on embryo development and grading.",
+      "Once implanted the embryo will attempt to burrow or attach to the lining. If attached, hCG will start to rise from day 9-10 post transfer.",
+    monitoringProcedures: "Embryo is placed into your uterus.",
     patientInsights:
-      "Keep your phone handy for calls—about 70–80% of collected eggs typically mature and ~80% of those fertilise.",
+      "You may feel bloated, crampy, or fatigued from meds and the procedure, with possible light spotting, breast tenderness, or mild anxiety,",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Fresh Embryo Transfer",
+    stage: "Embryos frozen",
     dayLabel: "Day 20",
     dayStart: 20,
     dayEnd: 20,
     medicalDetails:
-      "A single embryo is placed into the uterus via a thin catheter; progesterone support usually continues afterwards.",
-    monitoringProcedures: "Quick outpatient procedure with ultrasound guidance; no anaesthetic required.",
-    patientInsights:
-      "Feels similar to a pap smear with slight cramping—normal activity is safe afterwards alongside mindfulness techniques.",
+      "In the lab, quality embryos are selected, water removed from cells, and they're rapidly cooled for long-term storage while your body recovers post-retrieval with dropping estrogen.",
+    monitoringProcedures: "Embryos are frozen using vitrification (flash-freezing with cryoprotectants) preserving them for future transfer.",
+    patientInsights: "You may still feel bloated, crampy, or fatigued from meds and the procedure.",
   },
   {
     cycleType: "ivf_fresh",
-    stage: "Pregnancy Blood Test (BETA)",
-    dayLabel: "Day 32",
-    dayStart: 32,
-    dayEnd: 32,
-    medicalDetails: "Quantitative hCG blood test approximately 10–12 days post transfer confirms treatment outcome.",
-    monitoringProcedures: "Clinic schedules pathology draw and advises whether medications continue pending results.",
+    stage: "Pregnancy blood test",
+    dayLabel: "Day 28",
+    dayStart: 28,
+    dayEnd: 28,
+    medicalDetails: "If attached, hCG will start to rise from day 9-10, signaling the body to sustain the pregnancy.",
+    monitoringProcedures: "Checks hCG levels to see if the embryo implanted successfully.",
     patientInsights:
-      "Attend morning collection if possible, bring a support person for results, and keep taking medications until advised.",
+      "You may feel bloated, crampy, or fatigued from meds and the procedure, with possible light spotting, breast tenderness, or mild anxiety,",
   },
 ];
 
 const IVF_FROZEN_TEMPLATE: CycleStageTemplateSeed[] = [
   {
     cycleType: "ivf_frozen",
-    stage: "Cycle Preparation",
-    dayLabel: "Days 1–7",
+    stage: "Cycle day 1",
+    dayLabel: "Day 1",
     dayStart: 1,
-    dayEnd: 7,
+    dayEnd: 1,
     medicalDetails:
-      "Hormone tablets, patches, or natural tracking prepare the uterine lining for the timing of a frozen embryo transfer.",
-    monitoringProcedures: "Baseline scan plus medication diary review; clinicians may adjust estrogen or progesterone support.",
+      "Progesterone and estrogen levels drop, triggering the uterine lining to shed. By around day 5, FSH and estrogen begin to rise, promoting follicle growth in the ovaries and rebuilding the endometrium",
+    monitoringProcedures: "Day 1 period marks the start of a new cycle.",
     patientInsights:
-      "Extra appointments and mild side effects (breast tenderness, nausea) are common—set reminders for every dose.",
+      "During early follicular days 1-5, low hormones often bring fatigue, cramps, bloating, and low or irritable moods, though energy may start lifting by day 5 as estrogen rises.",
   },
   {
     cycleType: "ivf_frozen",
-    stage: "Lining Scan",
-    dayLabel: "Around Day 10",
+    stage: "Monitoring blood test",
+    dayLabel: "Day 8",
+    dayStart: 8,
+    dayEnd: 8,
+    medicalDetails: "Estrogen starts to surge as the dominant follicle matures and prepares to release an egg.",
+    monitoringProcedures: "Blood test checks hormone levels.",
+    patientInsights:
+      "You may feel energized and optimistic, with libido often at its highest, clearer skin, and peak stamina, though some notice ovulation twinges or mild bloating.",
+  },
+  {
+    cycleType: "ivf_frozen",
+    stage: "Monitoring ultrasound",
+    dayLabel: "Day 10",
     dayStart: 10,
-    dayEnd: 11,
-    medicalDetails: "Transvaginal ultrasound checks endometrial thickness (≥7mm ideal) and triple-line appearance.",
-    monitoringProcedures: "May include blood tests for progesterone or LH depending on protocol.",
+    dayEnd: 10,
+    medicalDetails: "Estrogen starts to surge as the dominant follicle matures and prepares to release an egg.",
+    monitoringProcedures: "Ultrasound checks lining and follicle growth.",
     patientInsights:
-      "Drink water if a full bladder is requested, wear comfortable clothing, and ask about lining quality at the appointment.",
+      "You may feel energized and optimistic, with libido often at its highest, clearer skin, and peak stamina, though some notice ovulation twinges or mild bloating.",
   },
   {
     cycleType: "ivf_frozen",
-    stage: "Frozen Embryo Transfer",
+    stage: "Ovulation detected",
+    dayLabel: "Day 14",
+    dayStart: 14,
+    dayEnd: 14,
+    medicalDetails:
+      "Your egg is releasing (or ready with trigger) as the mature follicle ruptures, while LH surges and progesterone begins rising to support the new corpus luteum.",
+    monitoringProcedures: "Ovulation is detected and egg is released or triggered.",
+    patientInsights:
+      "You may feel a mild one-sided twinges from the follicle release or some brief spotting or bloating.",
+  },
+  {
+    cycleType: "ivf_frozen",
+    stage: "Medication starts",
+    dayLabel: "Day 14",
+    dayStart: 14,
+    dayEnd: 14,
+    medicalDetails:
+      "Trigger shot mimics the natural LH surge, prompting the ovaries to finalise egg maturation and detach the egg from the follicle wall about 36 hours later.",
+    monitoringProcedures: "Trigger injection ensures ovulation occurs at the right time.",
+    patientInsights:
+      "You may feel a mild one-sided twinges from the follicle release or some brief spotting or bloating.",
+  },
+  {
+    cycleType: "ivf_frozen",
+    stage: "Trigger injection",
     dayLabel: "Day 15",
     dayStart: 15,
     dayEnd: 15,
     medicalDetails:
-      "Previously frozen embryo is thawed and transferred in sync with ovulation or progesterone exposure (e.g., day 5 embryo = 5 days post-ovulation).",
-    monitoringProcedures: "Outpatient procedure with ultrasound guidance; progesterone typically continues afterwards.",
+      "Progesterone support starts as the corpus luteum forms post-ovulation (or trigger), supplementing natural progesterone to maintain and thicken the endometrium for potential implantation",
+    monitoringProcedures: "Progesterone supports the uterine lining.",
     patientInsights:
-      "Similar to a pap smear—mild cramping only. Relaxation strategies help during the procedure and two-week wait.",
+      "You may feel calmer or more fatigued with possible bloating, breast tenderness, or mild mood shifts from rising progesterone,",
   },
   {
     cycleType: "ivf_frozen",
-    stage: "Pregnancy Blood Test (BETA)",
-    dayLabel: "Day 27",
-    dayStart: 27,
-    dayEnd: 27,
-    medicalDetails: "hCG blood test roughly 10–12 days after transfer determines success of the frozen cycle.",
-    monitoringProcedures: "Clinic schedules pathology and explains whether to maintain medications until results arrive.",
+    stage: "Embryo transfer",
+    dayLabel: "Day 19",
+    dayStart: 19,
+    dayEnd: 19,
+    medicalDetails:
+      "Once implanted the embryo will attempt to burrow or attach to the lining. If attached, hCG will start to rise from day 9-10 post transfer.",
+    monitoringProcedures: "Thawed embryo is placed into your uterus.",
     patientInsights:
-      "Continue progesterone until advised otherwise, organise emotional support, and plan for same-day result calls.",
+      "You may feel bloated, crampy, or fatigued from meds and the procedure, with possible light spotting, breast tenderness, or mild anxiety,",
+  },
+  {
+    cycleType: "ivf_frozen",
+    stage: "Pregnancy blood test",
+    dayLabel: "Day 29",
+    dayStart: 29,
+    dayEnd: 29,
+    medicalDetails: "If attached, hCG will start to rise from day 9-10, signaling the body to sustain the pregnancy.",
+    monitoringProcedures: "Checks hCG levels to see if the embryo implanted successfully.",
+    patientInsights:
+      "You may feel bloated, crampy, or fatigued from meds and the procedure, with possible light spotting, breast tenderness, or mild anxiety,",
   },
 ];
 
@@ -194,108 +276,206 @@ export const CYCLE_STAGE_TEMPLATE_SEED: CycleStageTemplateSeed[] = [
   ...IVF_FRESH_TEMPLATE,
   ...IVF_FROZEN_TEMPLATE,
 
-  // Egg Freezing
+  // Egg Freezing - Updated from CSV
   {
     cycleType: "egg_freezing",
-    stage: "Menstrual cycle begins",
+    stage: "Cycle day 1",
     dayLabel: "Day 1",
     dayStart: 1,
     dayEnd: 1,
-    medicalDetails: "Baseline scan and blood tests to confirm resting ovaries.",
-    monitoringProcedures: "Clinic reviews ovarian reserve markers.",
-    patientInsights: "Nervous but motivated.",
+    medicalDetails:
+      "Progesterone and estrogen levels drop, triggering the uterine lining to shed. By around day 5, FSH and estrogen begin to rise, promoting follicle growth in the ovaries and rebuilding the endometrium",
+    monitoringProcedures: "Day 1 period marks the start of a new cycle.",
+    patientInsights:
+      "During early follicular days 1-5, low hormones often bring fatigue, cramps, bloating, and low or irritable moods, though energy may start lifting by day 5 as estrogen rises.",
   },
   {
     cycleType: "egg_freezing",
-    stage: "Ovarian stimulation",
-    dayLabel: "Days 2–12",
+    stage: "Baseline blood test",
+    dayLabel: "Day 2",
     dayStart: 2,
-    dayEnd: 12,
-    medicalDetails: "FSH injections with antagonist as needed to grow multiple follicles.",
-    monitoringProcedures: "Regular blood tests and ultrasounds like IVF stimulation.",
-    patientInsights: "Similar to IVF stimulation phase.",
+    dayEnd: 2,
+    medicalDetails:
+      "Baseline IVF blood test measures FSH, estradiol, LH, and progesterone to confirm cycle start before launching stimulation injections.",
+    monitoringProcedures: "Blood test to check baseline hormones to prepare for stims.",
+    patientInsights:
+      "You may feel typical early period symptoms like cramps or fatigue, plus brief arm soreness from the blood draw, with no major shifts yet.",
+  },
+  {
+    cycleType: "egg_freezing",
+    stage: "Stimulation injections start",
+    dayLabel: "Day 2",
+    dayStart: 2,
+    dayEnd: 2,
+    medicalDetails:
+      "Daily FSH/LH injections work to recruit multiple ovarian follicles to grow mature eggs for IVF retrieval.",
+    monitoringProcedures: "Start stimulation medication",
+    patientInsights:
+      "You may feel bloating, mild ovarian tenderness, or fatigue as follicles enlarge, with energy still low from early cycle but mood lifting soon.",
+  },
+  {
+    cycleType: "egg_freezing",
+    stage: "Monitoring blood test",
+    dayLabel: "Day 6",
+    dayStart: 6,
+    dayEnd: 6,
+    medicalDetails: "Estrogen starts to surge as the dominant follicle matures and prepares to release an egg.",
+    monitoringProcedures: "Blood test checks hormone levels.",
+    patientInsights:
+      "You may feel energized and optimistic, with libido often at its highest, clearer skin, and peak stamina, though some notice ovulation twinges or mild bloating.",
+  },
+  {
+    cycleType: "egg_freezing",
+    stage: "Monitoring ultrasound",
+    dayLabel: "Day 6",
+    dayStart: 6,
+    dayEnd: 6,
+    medicalDetails:
+      "Follicles grow under FSH meds, ovaries enlarge slightly, and rising estrogen prepares multiple eggs while thickening the uterine lining",
+    monitoringProcedures:
+      "A transvaginal probe is used to measure follicle sizes, count developing eggs, and check endometrial thickness for optimal timing.",
+    patientInsights:
+      "You may feel increasing bloating, ovarian fullness or tenderness, mood swings from high estrogen, and fatigue, with possible headaches or breast sensitivity.",
+  },
+  {
+    cycleType: "egg_freezing",
+    stage: "Antagonist injections start",
+    dayLabel: "Day 7",
+    dayStart: 7,
+    dayEnd: 7,
+    medicalDetails:
+      "Follicles continue growing under FSH stimulation while the antagonist suppresses LH to prevent premature ovulation.",
+    monitoringProcedures:
+      "Antagonist injections are introduced to block premature LH surges, preventing early ovulation while follicles continue maturing.",
+    patientInsights:
+      "You may notice slightly more bloating or injection site reactions alongside ongoing ovarian fullness and rising estrogen effects like mood swings or breast tenderness.",
   },
   {
     cycleType: "egg_freezing",
     stage: "Trigger injection",
-    dayLabel: "Day 12–14",
-    dayStart: 12,
-    dayEnd: 14,
-    medicalDetails: "Trigger to mature eggs prior to retrieval (hCG or Lupron).",
-    monitoringProcedures: "Clinic schedules precise trigger timing.",
-    patientInsights: "Excited and nervous.",
+    dayLabel: "Day 11",
+    dayStart: 11,
+    dayEnd: 11,
+    medicalDetails:
+      "Trigger shot mimics the natural LH surge, prompting the ovaries to finalise egg maturation and detach the egg from the follicle wall about 36 hours later.",
+    monitoringProcedures: "Trigger injection ensures ovulation occurs at the right time.",
+    patientInsights:
+      "You may feel a mild one-sided twinges from the follicle release or some brief spotting or bloating.",
   },
   {
     cycleType: "egg_freezing",
-    stage: "Egg collection & freezing",
-    dayLabel: "Day 14–15",
-    dayStart: 14,
-    dayEnd: 15,
-    medicalDetails: "Eggs retrieved via ultrasound and frozen unfertilised.",
-    monitoringProcedures: "Procedure under sedation with post-operative check.",
-    patientInsights: "Mild cramping during recovery.",
+    stage: "Egg retrieval",
+    dayLabel: "Day 13",
+    dayStart: 13,
+    dayEnd: 13,
+    medicalDetails:
+      "Ovaries are at peak size with eggs collected for lab fertilization, while the body begins corpus luteum formation and rising progesterone.",
+    monitoringProcedures:
+      "Egg retrieval uses a needle guided by ultrasound to aspirate mature eggs from ovarian follicles under light sedation.",
+    patientInsights:
+      "You may feel groggy post-sedation, bloated or crampy from ovarian fullness, with possible spotting, nausea, or fatigue from OHSS risk",
+  },
+  {
+    cycleType: "egg_freezing",
+    stage: "Eggs frozen",
+    dayLabel: "Day 13",
+    dayStart: 13,
+    dayEnd: 13,
+    medicalDetails:
+      "In the lab, quality eggs are selected, water removed from cells, and they're rapidly cooled for long-term storage while your body recovers post-retrieval with dropping estrogen.",
+    monitoringProcedures:
+      "Eggs are safely frozen using vitrification (flash-freezing with cryoprotectants) preserving them for future use.",
+    patientInsights: "You may still feel bloated, crampy, or fatigued from meds and the procedure.",
   },
 
-  // IUI Cycle
+  // IUI Cycle - Updated from CSV
   {
     cycleType: "iui",
-    stage: "Period begins",
+    stage: "Cycle day 1",
     dayLabel: "Day 1",
     dayStart: 1,
     dayEnd: 1,
-    medicalDetails: "Start of monitored cycle for IUI. Day 1 is marked by full menstrual flow before midday.",
-    monitoringProcedures: "Baseline scan to ensure ovaries and lining are ready for stimulation.",
-    patientInsights: "Log the exact time bleeding starts and contact your clinic if unsure about timing.",
+    medicalDetails:
+      "Progesterone and estrogen levels drop, triggering the uterine lining to shed. By around day 5, FSH and estrogen begin to rise, promoting follicle growth in the ovaries and rebuilding the endometrium",
+    monitoringProcedures: "Day 1 period marks the start of a new cycle.",
+    patientInsights: "During early follicular days 1-5, low hormones often bring fatigue, cramps, bloating, and low or irritable moods, though energy may start lifting by day 5 as estrogen rises.",
   },
   {
     cycleType: "iui",
-    stage: "Ovulation Induction",
-    dayLabel: "Days 2–10",
+    stage: "Baseline blood test",
+    dayLabel: "Day 2",
     dayStart: 2,
-    dayEnd: 10,
-    medicalDetails: "Oral medications (Clomid/Letrozole) or low-dose injectables to stimulate 1–2 dominant follicles.",
-    monitoringProcedures: "Regular monitoring scans to track follicle growth, aiming for 1–2 follicles at 18–22mm.",
-    patientInsights: "Simpler than IVF—focus is on growing 1–2 quality follicles. Possible mild bloating or hot flushes.",
+    dayEnd: 2,
+    medicalDetails: "Baseline blood test on day 2-3 checks FSH, estradiol, LH and progesterone.",
+    monitoringProcedures: "Blood checks hormone levels for timed insemination.",
+    patientInsights: "You may feel typical early period symptoms like cramps or fatigue, plus mild ultrasound discomfort, with no major changes yet from the pending meds.",
   },
   {
     cycleType: "iui",
-    stage: "Follicle Tracking Scan",
-    dayLabel: "Days 8–12",
-    dayStart: 8,
-    dayEnd: 12,
-    medicalDetails: "Ultrasound confirms follicle size (target 18–22mm) and endometrial thickness (≥7mm ideal).",
-    monitoringProcedures: "Transvaginal ultrasound plus optional blood tests for LH or progesterone levels.",
-    patientInsights: "Scans are quick and less frequent than IVF. Wear comfortable clothes and ask about follicle count.",
+    stage: "Monitoring blood test",
+    dayLabel: "Day 7",
+    dayStart: 7,
+    dayEnd: 7,
+    medicalDetails: "Estrogen starts to surge as the dominant follicle matures and prepares to release an egg.",
+    monitoringProcedures: "Blood test checks hormone levels.",
+    patientInsights:
+      "You may feel energized and optimistic, with libido often at its highest, clearer skin, and peak stamina, though some notice ovulation twinges or mild bloating.",
+  },
+  {
+    cycleType: "iui",
+    stage: "Monitoring ultrasound",
+    dayLabel: "Day 7",
+    dayStart: 7,
+    dayEnd: 7,
+    medicalDetails: "Estrogen starts to surge as the dominant follicle matures and prepares to release an egg.",
+    monitoringProcedures: "Ultrasound checks lining and follicle growth.",
+    patientInsights:
+      "You may feel energized and optimistic, with libido often at its highest, clearer skin, and peak stamina, though some notice ovulation twinges or mild bloating.",
   },
   {
     cycleType: "iui",
     stage: "Trigger injection",
-    dayLabel: "Day 12–14",
-    dayStart: 12,
-    dayEnd: 14,
-    medicalDetails: "hCG trigger shot induces ovulation 24–36 hours before insemination procedure.",
-    monitoringProcedures: "Clinic provides precise trigger timing and written instructions.",
-    patientInsights: "Set alarms for trigger timing. IUI scheduled 24–36 hours after trigger injection.",
+    dayLabel: "Day 11",
+    dayStart: 11,
+    dayEnd: 11,
+    medicalDetails:
+      "Trigger shot mimics the natural LH surge, prompting the ovaries to finalise egg maturation and detach the egg from the follicle wall about 36 hours later.",
+    monitoringProcedures: "Trigger injection ensures ovulation occurs at the right time.",
+    patientInsights: "You may feel a mild one-sided twinges from the follicle release or some brief spotting or bloating.",
   },
   {
     cycleType: "iui",
-    stage: "Insemination",
-    dayLabel: "Day 13–15",
+    stage: "Insemination (IUI)",
+    dayLabel: "Day 13",
     dayStart: 13,
-    dayEnd: 15,
-    medicalDetails: "Washed sperm is placed directly into the uterus via a thin catheter—quick outpatient procedure.",
-    monitoringProcedures: "Partner provides sample (or donor sample thawed) 1–2 hours before procedure.",
-    patientInsights: "Feels similar to a pap smear with mild cramping. Normal activity is safe afterwards.",
+    dayEnd: 13,
+    medicalDetails:
+      "Prepared sperm directly into the uterus around ovulation, giving them a head start to reach and fertilize the egg in the fallopian tube",
+    monitoringProcedures: "Prepared sperm is placed into uterus to meet egg.",
+    patientInsights: "You may feel mild cramping or spotting from the catheter, some notice bloating or procedure-related tenderness.",
   },
   {
     cycleType: "iui",
-    stage: "Luteal support & wait",
-    dayLabel: "Day 15+",
-    dayStart: 15,
-    dayEnd: null,
-    medicalDetails: "Progesterone support may continue. Pregnancy test scheduled approximately 14 days after insemination.",
-    monitoringProcedures: "Clinic schedules blood test (BETA hCG) to confirm pregnancy outcome.",
-    patientInsights: "Two-week wait can feel long. Continue medications until advised and plan emotional support.",
+    stage: "Medication starts",
+    dayLabel: "Day 14",
+    dayStart: 14,
+    dayEnd: 14,
+    medicalDetails:
+      "Progesterone support starts as the corpus luteum forms post-ovulation (or trigger), supplementing natural progesterone to maintain and thicken the endometrium for potential implantation",
+    monitoringProcedures: "Progesterone supports the uterine lining.",
+    patientInsights:
+      "You may feel calmer or more fatigued with possible bloating, breast tenderness, or mild mood shifts from rising progesterone,",
+  },
+  {
+    cycleType: "iui",
+    stage: "Pregnancy blood test",
+    dayLabel: "Day 27",
+    dayStart: 27,
+    dayEnd: 27,
+    medicalDetails: "If attached, hCG will start to rise from day 9-10, signaling the body to sustain the pregnancy.",
+    monitoringProcedures: "Checks hCG levels to see if the embryo implanted successfully.",
+    patientInsights:
+      "You may feel bloated, crampy, or fatigued from meds and the procedure, with possible light spotting, breast tenderness, or mild anxiety,",
   },
 
   // Donor Conception Milestones (overlay for any cycle type)

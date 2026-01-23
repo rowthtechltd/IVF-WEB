@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { format } from "date-fns";
-import { Calendar, Clock, MapPin, FileText, Stethoscope, Plus, X, Tag, AlertCircle, Eye, Edit, Trash2 } from "lucide-react";
+import { Calendar, Clock, MapPin, FileText, Stethoscope, Plus, X, Tag, AlertCircle, Eye, Edit, Trash2, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -72,6 +73,7 @@ export default function EventsPage() {
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
 
   const { data: events = [], isLoading: eventsLoading } = useQuery<Event[]>({
@@ -269,7 +271,18 @@ export default function EventsPage() {
     <div className="min-h-screen bg-background pb-24">
       <div className="sticky top-0 z-10 bg-background border-b px-4 py-4">
         <div className="flex items-center justify-between max-w-2xl mx-auto">
-          <h1 className="text-2xl font-bold">Event Log</h1>
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setLocation("/")}
+              className="h-8 w-8"
+              data-testid="button-back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <h1 className="text-2xl font-bold">Event Log</h1>
+          </div>
           <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm" data-testid="button-add-event">

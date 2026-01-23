@@ -18,8 +18,45 @@ export default function Home() {
   const [location] = useLocation();
   const calendarRef = useRef<HTMLDivElement>(null);
 
+  interface ContentBlock {
+    id: string;
+    cycleTemplateId: string;
+    milestoneName: string;
+    milestoneType: string | null;
+    notificationTitle: string | null;
+    milestoneDetails: string | null;
+    medicalInformation: string | null;
+    whatToExpect: string | null;
+    todaysTips: string | null;
+    milestoneOrder: number | null;
+    expectedDayOffset: number | null;
+  }
+
   const { data: activeCycle, isLoading: isLoadingCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
+  });
+
+  const cycleTemplateId = useMemo(() => {
+    const rawType = activeCycle?.type?.toLowerCase() ?? "";
+    if (rawType === "ivf-fresh" || rawType === "ivf_fresh" || rawType === "ivf") return "IVF";
+    if (rawType === "ivf-frozen" || rawType === "ivf_frozen" || rawType === "fet") return "FET";
+    if (rawType === "iui") return "IUI";
+    if (rawType === "egg-freezing" || rawType === "egg_freezing") return "EGG_FREEZ";
+    return null;
+  }, [activeCycle?.type]);
+
+  const { data: contentBlocks = [] } = useQuery<ContentBlock[]>({
+    queryKey: ["/api/content-blocks", cycleTemplateId],
+    enabled: Boolean(cycleTemplateId),
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/content-blocks?cycleTemplateId=${cycleTemplateId}`,
+      );
+      if (!response.ok) {
+        throw new Error("Failed to fetch content blocks");
+      }
+      return response.json();
+    },
   });
 
   // Scroll to calendar if hash is present in URL
@@ -299,7 +336,42 @@ export default function Home() {
         }
 
         if (isMounted) {
-          setTodaysInsights(currentMilestone);
+          const normalize = (value: string) =>
+            value.toLowerCase().replace(/[-\s_]/g, "").trim();
+
+          const contentBlock = currentMilestone
+            ? contentBlocks.find((block) => {
+                const milestoneName = normalize(currentMilestone.name);
+                const blockName = normalize(block.milestoneName);
+                const notificationTitle = block.notificationTitle
+                  ? normalize(block.notificationTitle)
+                  : "";
+                return milestoneName === blockName || milestoneName === notificationTitle;
+              })
+            : null;
+
+          const tips =
+            contentBlock?.todaysTips
+              ? contentBlock.todaysTips
+                  .split(/\r?\n/)
+                  .map((tip) => tip.trim())
+                  .filter(Boolean)
+              : currentMilestone?.tips ?? [];
+
+          const insights = currentMilestone
+            ? {
+                ...currentMilestone,
+                medicalDetails:
+                  contentBlock?.medicalInformation ?? currentMilestone.medicalDetails,
+                monitoringProcedures:
+                  contentBlock?.milestoneDetails ?? currentMilestone.monitoringProcedures,
+                patientInsights:
+                  contentBlock?.whatToExpect ?? currentMilestone.patientInsights,
+                tips,
+              }
+            : null;
+
+          setTodaysInsights(insights);
           setInsightsLoading(false);
         }
       } catch (error) {
@@ -360,7 +432,16 @@ export default function Home() {
     return () => {
       isMounted = false;
     };
-  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, activeCycle?.endDate, cycleDay, milestonesKey, selectedInsightDate]);
+  }, [
+    activeCycle?.id,
+    activeCycle?.type,
+    activeCycle?.startDate,
+    activeCycle?.endDate,
+    cycleDay,
+    milestonesKey,
+    selectedInsightDate,
+    contentBlocks.length,
+  ]);
 
   // Load relevant educational articles based on phase and cycle type
   useEffect(() => {

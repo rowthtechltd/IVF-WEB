@@ -27,11 +27,11 @@ let cycleData: CycleData | null = null;
 
 // Cycle type metadata for display and progress calculations
 const cycleTypeMeta: Record<string, { long: string; short: string; duration: number }> = {
-  ivf_fresh: { long: "IVF Stimulation Cycle", short: "IVF stim cycle", duration: 28 },
-  "ivf-fresh": { long: "IVF Stimulation Cycle", short: "IVF stim cycle", duration: 28 },
-  ivf_frozen: { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
-  "ivf-frozen": { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
-  fet: { long: "Frozen Embryo Transfer", short: "FET cycle", duration: 21 },
+  ivf_fresh: { long: "IVF Cycle", short: "IVF cycle", duration: 28 },
+  "ivf-fresh": { long: "IVF Cycle", short: "IVF cycle", duration: 28 },
+  ivf_frozen: { long: "FET", short: "FET", duration: 21 },
+  "ivf-frozen": { long: "FET", short: "FET", duration: 21 },
+  fet: { long: "FET", short: "FET", duration: 21 },
   iui: { long: "IUI Cycle", short: "IUI cycle", duration: 14 },
   monitoring: { long: "Monitoring Cycle", short: "Monitoring cycle", duration: 14 },
   natural: { long: "Natural Cycle", short: "Natural cycle", duration: 28 },
@@ -46,10 +46,8 @@ const normalizeCycleType = (cycleType?: string) =>
 
 // Load cycle data from API endpoint
 async function loadCycleData(): Promise<CycleData> {
-  if (cycleData) return cycleData;
-  
   try {
-    const response = await fetch('/api/cycles/templates');
+    const response = await fetch('/api/cycles/templates', { cache: 'no-store' });
     if (!response.ok) {
       throw new Error('Failed to fetch cycle data');
     }
@@ -260,18 +258,17 @@ const MILESTONE_DETAILS_DATA: MilestoneDetailsData[] = [
   { milestone_id: "IVF_PREGNANCY_TEST", cycle_template_id: "IVF", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },
   { milestone_id: "IUI_DAY1_PERIOD", cycle_template_id: "IUI", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
   { milestone_id: "IUI_BASELINE_BLOODS", cycle_template_id: "IUI", milestone_name: "Baseline blood test", milestone_details: "Blood checks hormone levels for timed insemination." },
-  { milestone_id: "IUI_STIMULATION_START", cycle_template_id: "IUI", milestone_name: "Stimulation injections start", milestone_details: "Ovaries stimulated if prescribed." },
   { milestone_id: "IUI_MONITORING_BLOODS", cycle_template_id: "IUI", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels." },
   { milestone_id: "IUI_MONITORING_SCAN", cycle_template_id: "IUI", milestone_name: "Monitoring ultrasound", milestone_details: "Ultrasound checks lining and follicle growth." },
   { milestone_id: "IUI_TRIGGER", cycle_template_id: "IUI", milestone_name: "Trigger injection", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
   { milestone_id: "IUI_INSEMINATION", cycle_template_id: "IUI", milestone_name: "Insemination (IUI)", milestone_details: "Prepared sperm is placed into uterus to meet egg." },
-  { milestone_id: "IUI_PROGESTERONE_START", cycle_template_id: "IUI", milestone_name: "Progesterone starts", milestone_details: "Progesterone supports the uterine lining." },
+  { milestone_id: "IUI_PROGESTERONE_START", cycle_template_id: "IUI", milestone_name: "Medication starts", milestone_details: "Progesterone supports the uterine lining." },
   { milestone_id: "IUI_PREGNANCY_TEST", cycle_template_id: "IUI", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },
   { milestone_id: "FET_DAY1_PERIOD", cycle_template_id: "FET", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
   { milestone_id: "FET_MONITORING_BLOODS", cycle_template_id: "FET", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels." },
   { milestone_id: "FET_MONITORING_SCAN", cycle_template_id: "FET", milestone_name: "Monitoring ultrasound", milestone_details: "Ultrasound checks lining and follicle growth." },
   { milestone_id: "FET_LH_OV", cycle_template_id: "FET", milestone_name: "Ovulation detected", milestone_details: "Ovulation is detected and egg is released or triggered." },
-  { milestone_id: "FET_TRIGGER", cycle_template_id: "FET", milestone_name: "Progesterone starts", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
+  { milestone_id: "FET_TRIGGER", cycle_template_id: "FET", milestone_name: "Medication starts", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
   { milestone_id: "FET_PROGESTERONE_START", cycle_template_id: "FET", milestone_name: "Trigger injection", milestone_details: "Progesterone supports the uterine lining." },
   { milestone_id: "FET_TRANSFER", cycle_template_id: "FET", milestone_name: "Embryo transfer", milestone_details: "Thawed embryo is placed into your uterus." },
   { milestone_id: "FET_PREGNANCY_TEST", cycle_template_id: "FET", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },

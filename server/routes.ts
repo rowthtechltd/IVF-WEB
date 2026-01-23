@@ -56,6 +56,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
     console.error("[Routes] Error seeding educational articles:", error);
   }
 
+  // Seed reference data (treatment types, clinics, cycle types, event types, milestone types) on startup
+  try {
+    await storage.ensureReferenceDataSeeded();
+    console.log("[Routes] Reference data seeding complete");
+  } catch (error) {
+    console.error("[Routes] Error seeding reference data:", error);
+  }
+
+  // Seed content blocks (personalized insights) on startup
+  try {
+    await storage.ensureContentBlocksSeeded();
+    console.log("[Routes] Content blocks seeding complete");
+  } catch (error) {
+    console.error("[Routes] Error seeding content blocks:", error);
+  }
+
+  // Seed cycle stage templates on startup (force refresh to align with CSV)
+  try {
+    await storage.ensureCycleStageTemplatesSeeded(true);
+    console.log("[Routes] Cycle stage templates seeding complete");
+  } catch (error) {
+    console.error("[Routes] Error seeding cycle stage templates:", error);
+  }
+
   // Health check endpoint (no auth required)
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", message: "Backend is running" });
@@ -608,6 +632,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error loading cycle templates:", error);
       res.status(500).json({ message: "Failed to load cycle templates" });
+    }
+  });
+
+  app.get("/api/content-blocks", async (req, res) => {
+    try {
+      const cycleTemplateId = req.query.cycleTemplateId as string | undefined;
+      const blocks = await storage.getContentBlocks(cycleTemplateId);
+      res.json(blocks);
+    } catch (error) {
+      console.error("Error loading content blocks:", error);
+      res.status(500).json({ message: "Failed to load content blocks" });
     }
   });
 
