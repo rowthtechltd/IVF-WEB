@@ -48,7 +48,12 @@ export default function Login() {
 
       // Set the session in Supabase client for subsequent authenticated requests
       if (data.session) {
-        await supabase.auth.setSession(data.session);
+        const { error: sessionError } = await supabase.auth.setSession(data.session);
+        if (sessionError) {
+          throw new Error(sessionError.message || 'Failed to set session');
+        }
+        // Wait for auth state change event to fire
+        await new Promise(resolve => setTimeout(resolve, 200));
       }
 
       if (data.user) {
@@ -56,7 +61,8 @@ export default function Login() {
           title: "Welcome back!",
           description: "You've successfully logged in",
         });
-        setLocation("/");
+        // Force a full page reload to ensure auth state is properly initialized
+        window.location.href = "/";
       }
     } catch (error: any) {
       toast({

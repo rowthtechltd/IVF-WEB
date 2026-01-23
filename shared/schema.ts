@@ -389,6 +389,22 @@ export const milestoneTypes = pgTable("milestone_types", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+export const contentBlocks = pgTable("content_blocks", {
+  id: varchar("id").primaryKey(), // milestone_id from CSV
+  cycleTemplateId: varchar("cycle_template_id").notNull(), // IVF, FET, IUI, EGG_FREEZ
+  milestoneName: varchar("milestone_name").notNull(),
+  milestoneType: varchar("milestone_type"),
+  notificationTitle: varchar("notification_title"),
+  milestoneDetails: text("milestone_details"),
+  medicalInformation: text("medical_information"),
+  whatToExpect: text("what_to_expect"),
+  todaysTips: text("todays_tips"),
+  milestoneOrder: integer("milestone_order").default(0),
+  expectedDayOffset: integer("expected_day_offset"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   cycles: many(cycles),
@@ -712,3 +728,5 @@ export type EventType = typeof eventTypes.$inferSelect;
 export type InsertEventType = typeof eventTypes.$inferInsert;
 export type MilestoneType = typeof milestoneTypes.$inferSelect;
 export type InsertMilestoneType = typeof milestoneTypes.$inferInsert;
+export type ContentBlock = typeof contentBlocks.$inferSelect;
+export type InsertContentBlock = typeof contentBlocks.$inferInsert;
