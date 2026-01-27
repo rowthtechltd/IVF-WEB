@@ -23,7 +23,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import type { Cycle, Medication, Symptom, Appointment, TestResult, Milestone, Event } from "@shared/schema";
-import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay, getLatestActiveMilestone, getMilestoneByType, getStageDetails, getMilestoneSummary } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay, getLatestActiveMilestone, getMilestoneByType, getStageInfo, getStageInfoFromData, getMilestoneSummary, type StageReferenceData } from "@/lib/cycleUtils";
 import { loadMedicationData, getMedicationInfo, getMedicationInfoById, createMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
 
 interface CycleSummaryData {
@@ -769,18 +769,44 @@ export default function Tracking() {
     retry: 2,
   });
 
-  const { data: milestoneTypes = [], isLoading: isLoadingMilestoneTypes, error: milestoneTypesError } = useQuery({
-    queryKey: ["/api/reference/milestone-types", activeCycle?.type],
+  const { data: stageReferenceData = [] } = useQuery<StageReferenceData[]>({
+    queryKey: ["/api/reference/stages"],
     queryFn: async () => {
-      const response = await apiRequest("GET", `/api/reference/milestone-types${activeCycle?.type ? `?cycleType=${activeCycle.type}` : ''}`);
+      const response = await apiRequest("GET", "/api/reference/stages");
       if (!response.ok) {
-        throw new Error("Failed to fetch milestone types");
+        throw new Error("Failed to fetch stage data");
       }
       return response.json();
     },
-    enabled: !!activeCycle,
     retry: 2,
   });
+
+  const addMilestoneOptions = [
+    { value: "baseline-blood-test", label: "Baseline blood test" },
+    { value: "monitoring-blood-test", label: "Monitoring blood test" },
+    { value: "monitoring-ultrasound", label: "Monitoring ultrasound" },
+    { value: "medication-start", label: "Medication start" },
+    { value: "ovulation-detected", label: "Ovulation detected" },
+    { value: "trigger-injection", label: "Trigger injection" },
+    { value: "egg-retrieval", label: "Egg retrieval" },
+    { value: "insemination-iui", label: "Insemination (IUI)" },
+    { value: "embryo-transfer", label: "Embryo transfer" },
+    { value: "eggs-frozen", label: "Eggs frozen" },
+    { value: "pregnancy-blood-test", label: "Pregnancy blood test" },
+    { value: "other", label: "Other" },
+  ];
+
+  const formatMilestoneTitle = (title: string) => {
+    if (!title) return title;
+    if (title.includes(" ")) return title;
+    const lower = title.toLowerCase();
+    const stripped = lower.replace(/^(ivf-frozen-|ivf-fresh-|egg-freezing-|egg-freez-|iui-)/, "");
+    return stripped
+      .split("-")
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(" ");
+  };
 
   const { data: loggedSymptoms = [] } = useQuery<Symptom[]>({
     queryKey: activeCycle ? ["/api/cycles", activeCycle.id, "symptoms"] : [],
@@ -806,7 +832,7 @@ export default function Tracking() {
         
         let phase: CyclePhase;
         let milestoneTemplate: any = null;
-        let stageDetails: string | null = null;
+        let stageInfo: { name: string; details: string } | null = null;
         
         if (latestActiveMilestone) {
           // Use milestone-based phase detection
@@ -826,24 +852,40 @@ export default function Tracking() {
             phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
             
             // Get stage details from Excel data
-            stageDetails = getStageDetails(
-              activeCycle.type,
-              latestActiveMilestone.type,
-              latestActiveMilestone.title,
-              milestoneDay
-            );
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  milestoneDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  milestoneDay,
+                );
           } else {
             // Fallback: use cycle day but with milestone context
             const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
             phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
             
             // Try to get stage details from milestone type/title
-            stageDetails = getStageDetails(
-              activeCycle.type,
-              latestActiveMilestone.type,
-              latestActiveMilestone.title,
-              cycleDay
-            );
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  cycleDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  cycleDay,
+                );
           }
         } else {
           // No active milestone, use cycle day
@@ -856,23 +898,37 @@ export default function Tracking() {
           
           // Get stage details by cycle day
           if (milestoneTemplate) {
-            stageDetails = getStageDetails(
-              activeCycle.type,
-              milestoneTemplate.name || '',
-              milestoneTemplate.name || '',
-              cycleDay
-            );
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  milestoneTemplate.name || '',
+                  milestoneTemplate.name || '',
+                  cycleDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  milestoneTemplate.name || '',
+                  milestoneTemplate.name || '',
+                  cycleDay,
+                );
           } else {
-            stageDetails = getStageDetails(activeCycle.type, '', '', cycleDay);
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
+              : getStageInfo(activeCycle.type, '', '', cycleDay);
           }
         }
-        
-        setCurrentPhase(phase);
+
+        const resolvedPhase = stageInfo?.name
+          ? { ...phase, name: stageInfo.name, description: "" }
+          : phase;
+
+        setCurrentPhase(resolvedPhase);
         setCurrentMilestoneTemplate(milestoneTemplate);
-        setCurrentStageDetails(stageDetails);
+        setCurrentStageDetails(stageInfo?.details ?? null);
         
         // Debug logging
-        if (!stageDetails) {
+        if (!stageInfo?.details) {
           console.log('Stage details not found:', {
             cycleType: activeCycle.type,
             latestActiveMilestone: latestActiveMilestone ? {
@@ -888,7 +944,7 @@ export default function Tracking() {
     };
     
     loadCurrentPhase();
-  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, milestonesKey]);
+  }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, milestonesKey, stageReferenceData.length]);
 
 
   const startCycleMutation = useMutation({
@@ -1825,24 +1881,15 @@ export default function Tracking() {
       return;
     }
 
-    // Create a readable title for the milestone
-    const titles = {
-      "stimulation-start": "Stimulation Started",
-      "trigger-shot": "Trigger Shot",
-      "egg-collection": "Other",
-      "embryo-transfer": "Embryo Transfer",
-      "frozen-transfer": "Embryo transfer",
-      "ultrasound": "Ultrasound",
-      "monitoring-bloods": "Monitoring Bloods",
-      "iui-procedure": "IUI Procedure",
-      "beta-test": "Pregnancy blood test",
-      "other": "Other Milestone"
-    };
+    const titleLookup = addMilestoneOptions.reduce<Record<string, string>>((acc, option) => {
+      acc[option.value] = option.label;
+      return acc;
+    }, {});
 
     saveMilestoneMutation.mutate({
       cycleId: activeCycle.id,
       type: milestoneType,
-      title: titles[milestoneType as keyof typeof titles] || milestoneType,
+      title: titleLookup[milestoneType] || milestoneType,
       date: milestoneDate,
       notes: milestoneNotes,
     });
@@ -2642,9 +2689,11 @@ export default function Tracking() {
                           {currentPhase.name}
                         </h4>
                       </div>
-                      <p className="text-sm text-muted-foreground mb-3" data-testid="phase-description-tracking">
-                        {currentPhase.description}
-                      </p>
+                      {currentPhase.description && (
+                        <p className="text-sm text-muted-foreground mb-3" data-testid="phase-description-tracking">
+                          {currentPhase.description}
+                        </p>
+                      )}
                       
                       {/* Stage Details */}
                       {currentStageDetails && (
@@ -3018,26 +3067,18 @@ export default function Tracking() {
                         <Label htmlFor="milestone-type" className="text-sm font-medium text-foreground">
                           Milestone Type <span className="text-red-500">*</span>
                         </Label>
-                        <Select value={milestoneType} onValueChange={setMilestoneType} disabled={isLoadingMilestoneTypes || milestoneTypes.length === 0}>
+                        <Select value={milestoneType} onValueChange={setMilestoneType}>
                           <SelectTrigger className="mt-1" data-testid="select-milestone-type">
-                            <SelectValue placeholder={isLoadingMilestoneTypes ? "Loading..." : milestoneTypes.length === 0 ? "No milestones available" : "Select milestone"} />
+                            <SelectValue placeholder="Select milestone" />
                           </SelectTrigger>
                           <SelectContent>
-                            {milestoneTypes
-                              .filter((type: any) => type.cycleType === activeCycle?.type)
-                              .map((type: any) => (
-                                <SelectItem key={type.id} value={type.id}>
-                                  {type.label}
-                                </SelectItem>
-                              ))}
+                            {addMilestoneOptions.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
-                        {milestoneTypesError && (
-                          <p className="text-xs text-destructive mt-1">Failed to load milestone types. Please refresh.</p>
-                        )}
-                        {!isLoadingMilestoneTypes && milestoneTypes.length > 0 && milestoneTypes.filter((type: any) => type.cycleType === activeCycle?.type).length === 0 && (
-                          <p className="text-xs text-muted-foreground mt-1">No milestones available for this cycle type.</p>
-                        )}
                       </div>
                       
                       <div>
@@ -3215,30 +3256,9 @@ export default function Tracking() {
                   </div>
 
                   <div className="space-y-4">
-                    {/* Cycle Start - Always completed */}
-                    <div className="p-5 border border-border rounded-xl hover:bg-muted/30 transition-colors shadow-sm bg-card">
-                      <div className="space-y-2 mb-4">
-                        <h4
-                          className="font-semibold text-foreground text-base"
-                          data-testid="milestone-cycle-start"
-                        >
-                          Cycle Started
-                        </h4>
-                        <p className="text-sm text-muted-foreground">
-                          {new Date(activeCycle.startDate).toLocaleDateString("en-AU")}
-                        </p>
-                      </div>
-
-                      <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
-                        <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground">
-                          <CheckCircle2 size={18} />
-                        </div>
-                        <span className="font-medium text-primary">Completed</span>
-                      </div>
-                    </div>
-
                     {/* Show actual saved milestones */}
                     {milestones.map((milestone) => {
+                      const displayTitle = formatMilestoneTitle(milestone.title);
                       // Determine status from milestone data
                       const getDisplayStatus = (milestone: any) => {
                         // Use the new status field if available, fallback to completed boolean
@@ -3277,7 +3297,7 @@ export default function Tracking() {
                               className="font-semibold text-foreground text-base"
                               data-testid={`milestone-${milestone.id}`}
                             >
-                              {milestone.title}
+                              {displayTitle}
                             </h4>
                             <p className="text-sm text-muted-foreground leading-relaxed">
                               {displayStatus !== "pending" ? (
@@ -3286,7 +3306,7 @@ export default function Tracking() {
                                 </>
                               ) : (
                                 getPredictiveText(
-                                  milestone.title,
+                                  displayTitle,
                                   activeCycle.type,
                                   activeCycle.startDate
                                 )
@@ -3297,7 +3317,7 @@ export default function Tracking() {
                               const summary = getMilestoneSummary(
                                 activeCycle.type,
                                 milestone.type,
-                                milestone.title,
+                                displayTitle,
                                 milestone.type
                               );
                               return summary ? (
@@ -6296,7 +6316,9 @@ export default function Tracking() {
                       <TableBody>
                         {cycleSummaryData.milestones.map((milestone) => (
                           <TableRow key={milestone.id}>
-                            <TableCell className="font-medium">{milestone.title}</TableCell>
+                            <TableCell className="font-medium">
+                              {formatMilestoneTitle(milestone.title)}
+                            </TableCell>
                             <TableCell>{formatDisplayDate(milestone.date)}</TableCell>
                             <TableCell>{toSentenceCase(milestone.status)}</TableCell>
                           </TableRow>

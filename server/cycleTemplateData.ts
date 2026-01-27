@@ -226,18 +226,6 @@ const IVF_FROZEN_TEMPLATE: CycleStageTemplateSeed[] = [
   {
     cycleType: "ivf_frozen",
     stage: "Medication starts",
-    dayLabel: "Day 14",
-    dayStart: 14,
-    dayEnd: 14,
-    medicalDetails:
-      "Trigger shot mimics the natural LH surge, prompting the ovaries to finalise egg maturation and detach the egg from the follicle wall about 36 hours later.",
-    monitoringProcedures: "Trigger injection ensures ovulation occurs at the right time.",
-    patientInsights:
-      "You may feel a mild one-sided twinges from the follicle release or some brief spotting or bloating.",
-  },
-  {
-    cycleType: "ivf_frozen",
-    stage: "Trigger injection",
     dayLabel: "Day 15",
     dayStart: 15,
     dayEnd: 15,

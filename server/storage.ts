@@ -104,6 +104,18 @@ export interface CycleTemplateDefinition {
   milestones: CycleTemplateMilestone[];
 }
 
+export interface StageReferenceData {
+  stageId: string;
+  cycleTemplateId: string;
+  stageName: string;
+  startMilestoneId: string;
+  expectedDate: number | null;
+  endMilestoneId: string;
+  expectedDate2: number | null;
+  uiPriority: number | null;
+  details: string;
+}
+
 const normalizeCsvValue = (value?: string | null) => (value ?? "").trim();
 
 const parseCsvRows = (input: string): string[][] => {
@@ -327,6 +339,7 @@ export interface IStorage {
 export class DatabaseStorage implements IStorage {
   private cycleTemplateCache: Record<string, CycleTemplateDefinition> | null = null;
   private cycleTemplatesSeeded = false;
+  private stageReferenceCache: StageReferenceData[] | null = null;
 
   async ensureCycleStageTemplatesSeeded(forceRefresh = false): Promise<void> {
     if (this.cycleTemplatesSeeded && !forceRefresh) {
@@ -2578,16 +2591,16 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getMilestoneTypes(cycleType?: string): Promise<MilestoneType[]> {
-    const query = db
+    const conditions = [eq(milestoneTypes.active, true)];
+    if (cycleType) {
+      conditions.push(eq(milestoneTypes.cycleType, cycleType));
+    }
+
+    return await db
       .select()
       .from(milestoneTypes)
-      .where(eq(milestoneTypes.active, true));
-    
-    if (cycleType) {
-      query.where(eq(milestoneTypes.cycleType, cycleType));
-    }
-    
-    return await query.orderBy(milestoneTypes.displayOrder, milestoneTypes.label);
+      .where(and(...conditions))
+      .orderBy(milestoneTypes.displayOrder, milestoneTypes.label);
   }
 
   async ensureReferenceDataSeeded(): Promise<void> {
@@ -2729,9 +2742,8 @@ export class DatabaseStorage implements IStorage {
       { id: "fet-monitoring-scan", cycleType: "ivf-frozen", label: "Monitoring ultrasound", displayOrder: 3 },
       { id: "fet-lh-ov", cycleType: "ivf-frozen", label: "Ovulation detected", displayOrder: 4 },
       { id: "fet-trigger", cycleType: "ivf-frozen", label: "Medication starts", displayOrder: 5 },
-      { id: "fet-progesterone-start", cycleType: "ivf-frozen", label: "Trigger injection", displayOrder: 6 },
-      { id: "fet-transfer", cycleType: "ivf-frozen", label: "Embryo transfer", displayOrder: 7 },
-      { id: "fet-pregnancy-test", cycleType: "ivf-frozen", label: "Pregnancy blood test", displayOrder: 8 },
+      { id: "fet-transfer", cycleType: "ivf-frozen", label: "Embryo transfer", displayOrder: 6 },
+      { id: "fet-pregnancy-test", cycleType: "ivf-frozen", label: "Pregnancy blood test", displayOrder: 7 },
       // IUI Cycle milestones (from CSV)
       { id: "iui-day1-period", cycleType: "iui", label: "Cycle day 1", displayOrder: 1 },
       { id: "iui-baseline-bloods", cycleType: "iui", label: "Baseline blood test", displayOrder: 2 },
@@ -2752,6 +2764,36 @@ export class DatabaseStorage implements IStorage {
       { id: "egg-freez-retrieval", cycleType: "egg-freezing", label: "Egg retrieval", displayOrder: 8 },
       { id: "egg-freez-egg-freeze", cycleType: "egg-freezing", label: "Eggs frozen", displayOrder: 9 },
     ];
+
+    const allowedMilestoneTypeIds = new Set(milestoneTypesData.map((item) => item.id));
+    const allowedCycleTypes = new Set(["ivf-fresh", "ivf-frozen", "iui", "egg-freezing"]);
+    const existingMilestoneTypes = await db
+      .select({ id: milestoneTypes.id, cycleType: milestoneTypes.cycleType })
+      .from(milestoneTypes);
+
+    for (const existingType of existingMilestoneTypes) {
+      if (allowedCycleTypes.has(existingType.cycleType) && !allowedMilestoneTypeIds.has(existingType.id)) {
+        try {
+          await db
+            .update(milestoneTypes)
+            .set({ active: false, updatedAt: new Date() })
+            .where(eq(milestoneTypes.id, existingType.id));
+        } catch (error: any) {
+          // Ignore if milestone type doesn't exist or update fails
+        }
+      }
+    }
+
+    const unwantedMilestoneTypes = ["fet-progesterone-start"];
+    for (const id of unwantedMilestoneTypes) {
+      try {
+        await db.update(milestoneTypes)
+          .set({ active: false, updatedAt: new Date() })
+          .where(eq(milestoneTypes.id, id));
+      } catch (error: any) {
+        // Ignore if milestone type doesn't exist
+      }
+    }
 
     for (const item of milestoneTypesData) {
       try {
@@ -2908,6 +2950,80 @@ export class DatabaseStorage implements IStorage {
     }
 
     console.log("[Storage] Content blocks seeding complete");
+  }
+
+  async getStageReferenceData(forceRefresh = false): Promise<StageReferenceData[]> {
+    if (this.stageReferenceCache && !forceRefresh) {
+      return this.stageReferenceCache;
+    }
+
+    const csvPath = path.resolve(
+      process.cwd(),
+      "datafiles",
+      "IVF App Data - Stages.csv",
+    );
+
+    let csvText = "";
+    try {
+      csvText = await fs.readFile(csvPath, "utf8");
+    } catch (error) {
+      console.error("[Storage] Unable to read Stages CSV:", error);
+      this.stageReferenceCache = [];
+      return this.stageReferenceCache;
+    }
+
+    const rows = parseCsvRows(csvText);
+    if (rows.length < 2) {
+      console.warn("[Storage] Stages CSV is empty");
+      this.stageReferenceCache = [];
+      return this.stageReferenceCache;
+    }
+
+    const header = rows[0].map((value) => value.trim());
+    const indexOf = (name: string) => header.indexOf(name);
+
+    const idx = {
+      stageId: indexOf("stage_id"),
+      cycleTemplateId: indexOf("cycle_template_id"),
+      stageName: indexOf("stage_name"),
+      startMilestoneId: indexOf("start_milestone_id"),
+      expectedDate: indexOf("expected_date"),
+      endMilestoneId: indexOf("end_milestone_id"),
+      expectedDate2: indexOf("expected_date2"),
+      uiPriority: indexOf("ui_priority"),
+      details: indexOf("details"),
+    };
+
+    const stageData: StageReferenceData[] = [];
+    for (const row of rows.slice(1)) {
+      const stageId = normalizeCsvValue(row[idx.stageId]);
+      if (!stageId) continue;
+
+      const expectedDateValue = Number(
+        normalizeCsvValue(row[idx.expectedDate]) || 0,
+      );
+      const expectedDate2Value = Number(
+        normalizeCsvValue(row[idx.expectedDate2]) || 0,
+      );
+      const uiPriorityValue = Number(
+        normalizeCsvValue(row[idx.uiPriority]) || 0,
+      );
+
+      stageData.push({
+        stageId,
+        cycleTemplateId: normalizeCsvValue(row[idx.cycleTemplateId]),
+        stageName: normalizeCsvValue(row[idx.stageName]),
+        startMilestoneId: normalizeCsvValue(row[idx.startMilestoneId]),
+        expectedDate: Number.isNaN(expectedDateValue) ? null : expectedDateValue,
+        endMilestoneId: normalizeCsvValue(row[idx.endMilestoneId]),
+        expectedDate2: Number.isNaN(expectedDate2Value) ? null : expectedDate2Value,
+        uiPriority: Number.isNaN(uiPriorityValue) ? null : uiPriorityValue,
+        details: normalizeCsvValue(row[idx.details]),
+      });
+    }
+
+    this.stageReferenceCache = stageData;
+    return stageData;
   }
 }
 

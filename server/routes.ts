@@ -2325,6 +2325,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/reference/stages", async (_req, res) => {
+    try {
+      const stages = await storage.getStageReferenceData();
+      res.json(stages);
+    } catch (error) {
+      console.error("Error fetching stage data:", error);
+      res.status(500).json({ message: "Failed to fetch stage data" });
+    }
+  });
+
   // Ensure reference data is seeded on startup
   storage.ensureReferenceDataSeeded().catch((error) => {
     console.error("Error seeding reference data:", error);
