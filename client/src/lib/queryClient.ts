@@ -16,6 +16,12 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     
     if (session?.access_token) {
       headers['Authorization'] = `Bearer ${session.access_token}`;
+      return headers;
+    }
+
+    const fallbackToken = localStorage.getItem("bloom_access_token");
+    if (fallbackToken) {
+      headers["Authorization"] = `Bearer ${fallbackToken}`;
     }
     
     return headers;
