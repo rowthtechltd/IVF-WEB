@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Calendar as CalendarIcon, Lightbulb, Stethoscope, Activity, BookOpen, ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import type { Cycle } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getStageInfo, type StageReferenceData } from "@/lib/cycleUtils";
+import { apiRequest } from "@/lib/queryClient";
 import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
 import HamburgerMenu from "@/components/hamburger-menu";
@@ -78,10 +79,10 @@ export default function Home() {
 
     // Check immediately and after a delay
     scrollToCalendar();
-    
+
     // Also listen for hash changes
     window.addEventListener('hashchange', scrollToCalendar);
-    
+
     return () => {
       window.removeEventListener('hashchange', scrollToCalendar);
     };
@@ -94,6 +95,19 @@ export default function Home() {
   });
   const milestones = rawMilestones ?? [];
 
+  // Fetch stage reference data from CSV
+  const { data: stageReferenceData = [], isLoading: isLoadingStages } = useQuery<StageReferenceData[]>({
+    queryKey: ["/api/reference/stages"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/reference/stages");
+      if (!response.ok) {
+        throw new Error("Failed to fetch stage data");
+      }
+      return response.json();
+    },
+    retry: 2,
+  });
+
   // Create a stable reference for milestones to avoid infinite loops
   // Only track the parts we care about: IDs, statuses, types, and titles
   const milestonesKey = useMemo(() => {
@@ -101,7 +115,7 @@ export default function Home() {
     return milestones.map(m => `${m.id || ''}:${m.status || ''}:${m.type || ''}:${m.title || ''}`).join('|');
   }, [milestones]);
 
-  const [nextMilestoneData, setNextMilestoneData] = useState<{title: string, date: string} | null>(null);
+  const [nextMilestoneData, setNextMilestoneData] = useState<{ title: string, date: string } | null>(null);
   const [todaysInsights, setTodaysInsights] = useState<any>(null);
   const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
   const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
@@ -141,27 +155,27 @@ export default function Home() {
     }
 
     let isMounted = true;
-    
+
     const loadNextMilestone = async () => {
       try {
         const completedTypes = (milestones || [])
           .filter((m: any) => m.status === 'completed' || m.completed)
           .map((m: any) => m.type);
-        
+
         const nextMilestone = await getNextMilestone(
           activeCycle.type,
           Math.max(cycleDay, 1),
           completedTypes
         );
-        
+
         if (nextMilestone && isMounted) {
           const milestoneDate = calculateMilestoneDate(activeCycle.startDate, nextMilestone.day);
           setNextMilestoneData({
             title: nextMilestone.name,
-            date: milestoneDate.toLocaleDateString('en-AU', { 
-              month: 'short', 
-              day: 'numeric', 
-              year: 'numeric' 
+            date: milestoneDate.toLocaleDateString('en-AU', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric'
             })
           });
         } else if (isMounted) {
@@ -172,15 +186,15 @@ export default function Home() {
               const dateB = new Date(b.date || 0).getTime();
               return dateB - dateA; // Latest first
             });
-            
+
             const lastMilestone = sortedMilestones[0];
             if (lastMilestone && lastMilestone.date) {
               setNextMilestoneData({
                 title: lastMilestone.title || "End Date",
-                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
-                  month: 'short', 
-                  day: 'numeric', 
-                  year: 'numeric' 
+                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric'
                 })
               });
             } else {
@@ -189,10 +203,10 @@ export default function Home() {
               collectionDate.setDate(collectionDate.getDate() + 14);
               setNextMilestoneData({
                 title: "Expected Collection",
-                date: collectionDate.toLocaleDateString('en-AU', { 
-                  month: 'short', 
-                  day: 'numeric', 
-                  year: 'numeric' 
+                date: collectionDate.toLocaleDateString('en-AU', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric'
                 })
               });
             }
@@ -202,10 +216,10 @@ export default function Home() {
             collectionDate.setDate(collectionDate.getDate() + 14);
             setNextMilestoneData({
               title: "Expected Collection",
-              date: collectionDate.toLocaleDateString('en-AU', { 
-                month: 'short', 
-                day: 'numeric', 
-                year: 'numeric' 
+              date: collectionDate.toLocaleDateString('en-AU', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric'
               })
             });
           }
@@ -220,15 +234,15 @@ export default function Home() {
               const dateB = new Date(b.date || 0).getTime();
               return dateB - dateA; // Latest first
             });
-            
+
             const lastMilestone = sortedMilestones[0];
             if (lastMilestone && lastMilestone.date) {
               setNextMilestoneData({
                 title: lastMilestone.title || "End Date",
-                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
-                  month: 'short', 
-                  day: 'numeric', 
-                  year: 'numeric' 
+                date: new Date(lastMilestone.date).toLocaleDateString('en-AU', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric'
                 })
               });
             } else {
@@ -237,10 +251,10 @@ export default function Home() {
               collectionDate.setDate(collectionDate.getDate() + 14);
               setNextMilestoneData({
                 title: "Expected Collection",
-                date: collectionDate.toLocaleDateString('en-AU', { 
-                  month: 'short', 
-                  day: 'numeric', 
-                  year: 'numeric' 
+                date: collectionDate.toLocaleDateString('en-AU', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric'
                 })
               });
             }
@@ -250,28 +264,28 @@ export default function Home() {
             collectionDate.setDate(collectionDate.getDate() + 14);
             setNextMilestoneData({
               title: "Expected Collection",
-              date: collectionDate.toLocaleDateString('en-AU', { 
-                month: 'short', 
-                day: 'numeric', 
-                year: 'numeric' 
+              date: collectionDate.toLocaleDateString('en-AU', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric'
               })
             });
           }
         }
       }
     };
-    
+
     const loadTemplateInsights = async () => {
       try {
         setInsightsLoading(true);
         const allMilestones = await getMilestonesForCycle(activeCycle.type);
         if (!isMounted) return;
         setCycleMilestones(allMilestones);
-        
+
         // Always prioritize latest active milestone (not just for today)
         // Make sure milestones array is available (not just empty array from initial state)
         let currentMilestone: any = null;
-        
+
         if (milestones && milestones.length > 0) {
           const latestActiveMilestone = getLatestActiveMilestone(milestones);
           if (latestActiveMilestone) {
@@ -282,7 +296,7 @@ export default function Home() {
               latestActiveMilestone.type,
               latestActiveMilestone.title
             );
-            
+
             // If still not found, try using just the title
             if (!currentMilestone && latestActiveMilestone.title) {
               currentMilestone = await getMilestoneByType(
@@ -293,14 +307,14 @@ export default function Home() {
             }
           }
         }
-        
+
         // If no active milestone found, fall back to day-based lookup
         if (!currentMilestone) {
           const selectedDate = new Date(selectedInsightDate);
           selectedDate.setHours(0, 0, 0, 0);
           const cycleStartDate = new Date(activeCycle.startDate);
           cycleStartDate.setHours(0, 0, 0, 0);
-          
+
           // Check if selected date is before cycle start
           if (selectedDate < cycleStartDate) {
             if (isMounted) {
@@ -309,11 +323,11 @@ export default function Home() {
             }
             return;
           }
-          
+
           // Calculate cycle day for selected date
           const diff = Math.floor((selectedDate.getTime() - cycleStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
           const selectedCycleDay = Math.max(diff, 1);
-          
+
           // Check if selected date is beyond cycle end (if cycle has end date)
           // No limit on cycle length - cycles can go for several months
           if (activeCycle.endDate) {
@@ -327,7 +341,7 @@ export default function Home() {
               return;
             }
           }
-          
+
           currentMilestone = await getMilestoneForDay(
             activeCycle.type,
             selectedCycleDay,
@@ -341,34 +355,34 @@ export default function Home() {
 
           const contentBlock = currentMilestone
             ? contentBlocks.find((block) => {
-                const milestoneName = normalize(currentMilestone.name);
-                const blockName = normalize(block.milestoneName);
-                const notificationTitle = block.notificationTitle
-                  ? normalize(block.notificationTitle)
-                  : "";
-                return milestoneName === blockName || milestoneName === notificationTitle;
-              })
+              const milestoneName = normalize(currentMilestone.name);
+              const blockName = normalize(block.milestoneName);
+              const notificationTitle = block.notificationTitle
+                ? normalize(block.notificationTitle)
+                : "";
+              return milestoneName === blockName || milestoneName === notificationTitle;
+            })
             : null;
 
           const tips =
             contentBlock?.todaysTips
               ? contentBlock.todaysTips
-                  .split(/\r?\n/)
-                  .map((tip) => tip.trim())
-                  .filter(Boolean)
+                .split(/\r?\n/)
+                .map((tip) => tip.trim())
+                .filter(Boolean)
               : currentMilestone?.tips ?? [];
 
           const insights = currentMilestone
             ? {
-                ...currentMilestone,
-                medicalDetails:
-                  contentBlock?.medicalInformation ?? currentMilestone.medicalDetails,
-                monitoringProcedures:
-                  contentBlock?.milestoneDetails ?? currentMilestone.monitoringProcedures,
-                patientInsights:
-                  contentBlock?.whatToExpect ?? currentMilestone.patientInsights,
-                tips,
-              }
+              ...currentMilestone,
+              medicalDetails:
+                contentBlock?.medicalInformation ?? currentMilestone.medicalDetails,
+              monitoringProcedures:
+                contentBlock?.milestoneDetails ?? currentMilestone.monitoringProcedures,
+              patientInsights:
+                contentBlock?.whatToExpect ?? currentMilestone.patientInsights,
+              tips,
+            }
             : null;
 
           setTodaysInsights(insights);
@@ -383,51 +397,121 @@ export default function Home() {
         }
       }
     };
-    
+
     const loadCurrentPhase = async () => {
       try {
         // First, try to get the latest active milestone (in-progress or completed)
-        // Only check if milestones are loaded
-        const latestActiveMilestone = milestones && milestones.length > 0 
-          ? getLatestActiveMilestone(milestones) 
-          : null;
-        
+        const latestActiveMilestone = getLatestActiveMilestone(milestones);
+
         let phase: CyclePhase;
-        
+        let milestoneTemplate: any = null;
+        let stageInfo: { name: string; details: string } | null = null;
+
         if (latestActiveMilestone) {
           // Use milestone-based phase detection
           // Get the milestone template to find which phase it belongs to
-          const milestoneTemplate = await getMilestoneByType(
+          milestoneTemplate = await getMilestoneByType(
             activeCycle.type,
             latestActiveMilestone.type,
             latestActiveMilestone.title
           );
-          
+
           if (milestoneTemplate) {
             // Find the phase that corresponds to this milestone
-            // Use milestone day if available, otherwise use current cycle day
-            const milestoneDay = milestoneTemplate.day || Math.max(cycleDay, 1);
+            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+            const milestoneDay = milestoneTemplate.day || cycleDay;
+            
+            // Get stage info from CSV data (prioritize this over hardcoded phases)
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  milestoneDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  milestoneDay,
+                );
+            
+            // Fallback to detectCurrentPhase if no stage info found
             phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
           } else {
             // Fallback: use cycle day but with milestone context
-            phase = await detectCurrentPhase(activeCycle.type, Math.max(cycleDay, 1), milestones);
+            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+            
+            // Get stage info from CSV data
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  cycleDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  latestActiveMilestone.type,
+                  latestActiveMilestone.title,
+                  cycleDay,
+                );
+            
+            phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
           }
         } else {
           // No active milestone, use cycle day
-          phase = await detectCurrentPhase(activeCycle.type, Math.max(cycleDay, 1), milestones);
+          const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+          
+          // Try to get milestone template for current day as fallback
+          const allMilestones = await getMilestonesForCycle(activeCycle.type);
+          milestoneTemplate = await getMilestoneForDay(activeCycle.type, cycleDay, allMilestones);
+
+          // Get stage details by cycle day from CSV
+          if (milestoneTemplate) {
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(
+                  stageReferenceData,
+                  activeCycle.type,
+                  milestoneTemplate.name || '',
+                  milestoneTemplate.name || '',
+                  cycleDay,
+                )
+              : getStageInfo(
+                  activeCycle.type,
+                  milestoneTemplate.name || '',
+                  milestoneTemplate.name || '',
+                  cycleDay,
+                );
+          } else {
+            stageInfo = stageReferenceData.length
+              ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
+              : getStageInfo(activeCycle.type, '', '', cycleDay);
+          }
+          
+          phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
         }
-        
+
+        // Prioritize CSV stage name over hardcoded phase name
+        const resolvedPhase = stageInfo?.name
+          ? { ...phase, name: stageInfo.name, description: stageInfo.details || phase.description }
+          : phase;
+
         if (isMounted) {
-          setCurrentPhase(phase);
+          setCurrentPhase(resolvedPhase);
         }
       } catch (error) {
         console.error('Error detecting current phase:', error);
       }
     };
-    
+
     loadNextMilestone();
     loadTemplateInsights();
-    loadCurrentPhase();
+    if (stageReferenceData.length > 0 || !isLoadingStages) {
+      loadCurrentPhase();
+    }
 
     return () => {
       isMounted = false;
@@ -480,7 +564,7 @@ export default function Home() {
 
     // If cycle is completed or cancelled, don't show 100% unless all milestones are complete
     const isCycleEnded = activeCycle.status === 'completed' || activeCycle.status === 'cancelled';
-    
+
     if (!cycleMilestones.length || !milestones.length) {
       // Fallback to day-based calculation if no milestone data
       const day = getCycleDay();
@@ -489,15 +573,15 @@ export default function Home() {
       // Don't show 100% if cycle is ended
       return isCycleEnded ? Math.min(dayBasedProgress, 99) : dayBasedProgress;
     }
-    
+
     // Calculate progress based on completed milestones
     const totalMilestones = cycleMilestones.length;
-    const completedMilestones = milestones.filter((m: any) => 
+    const completedMilestones = milestones.filter((m: any) =>
       m.status === 'completed' || m.completed === true
     ).length;
-    
+
     const milestoneProgress = (completedMilestones / totalMilestones) * 100;
-    
+
     // Only show 100% if all milestones are complete AND cycle is still active
     if (milestoneProgress >= 100) {
       const allMilestonesComplete = completedMilestones === totalMilestones;
@@ -508,7 +592,7 @@ export default function Home() {
         return Math.min(milestoneProgress, 99);
       }
     }
-    
+
     return Math.min(milestoneProgress, 100);
   }
 
@@ -534,29 +618,29 @@ export default function Home() {
 
   const getStartDate = () => {
     if (!activeCycle) return "Feb 15, 2025"; // Default for demo
-    
+
     // Find 'Cycle started' milestone
-    const cycleStartedMilestone = milestones.find((m: any) => 
-      m.type === 'cycle-start' || 
+    const cycleStartedMilestone = milestones.find((m: any) =>
+      m.type === 'cycle-start' ||
       m.type === 'cycle_start' ||
       m.title?.toLowerCase().includes('cycle start') ||
       m.title?.toLowerCase().includes('cycle day 1') ||
       m.title?.toLowerCase() === 'cycle started'
     );
-    
+
     if (cycleStartedMilestone && cycleStartedMilestone.date) {
-      return new Date(cycleStartedMilestone.date).toLocaleDateString('en-AU', { 
-        month: 'short', 
-        day: 'numeric', 
-        year: 'numeric' 
+      return new Date(cycleStartedMilestone.date).toLocaleDateString('en-AU', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
       });
     }
-    
+
     // Fallback to cycle startDate if no milestone found
-    return new Date(activeCycle.startDate).toLocaleDateString('en-AU', { 
-      month: 'short', 
-      day: 'numeric', 
-      year: 'numeric' 
+    return new Date(activeCycle.startDate).toLocaleDateString('en-AU', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
     });
   };
 
@@ -564,7 +648,7 @@ export default function Home() {
     if (nextMilestoneData) {
       return nextMilestoneData;
     }
-    
+
     // Find the last milestone (by expected date/order)
     if (activeCycle && milestones.length > 0) {
       // Sort milestones by date (expected date)
@@ -573,29 +657,29 @@ export default function Home() {
         const dateB = new Date(b.date || 0).getTime();
         return dateB - dateA; // Latest first
       });
-      
+
       const lastMilestone = sortedMilestones[0];
       if (lastMilestone && lastMilestone.date) {
         return {
           title: lastMilestone.title || "End Date",
-          date: new Date(lastMilestone.date).toLocaleDateString('en-AU', { 
-            month: 'short', 
-            day: 'numeric', 
-            year: 'numeric' 
+          date: new Date(lastMilestone.date).toLocaleDateString('en-AU', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
           })
         };
       }
     }
-    
+
     // Fallback while loading
     const collectionDate = new Date(activeCycle?.startDate || new Date());
     collectionDate.setDate(collectionDate.getDate() + 14);
     return {
       title: "Expected Collection",
-      date: collectionDate.toLocaleDateString('en-AU', { 
-        month: 'short', 
-        day: 'numeric', 
-        year: 'numeric' 
+      date: collectionDate.toLocaleDateString('en-AU', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
       })
     };
   };
@@ -620,7 +704,7 @@ export default function Home() {
           </div>
         </Card>
       </div>
-      
+
       {/* Dashboard Content */}
       <div className="px-6 space-y-3">
         {/* Cycle Summary Card */}
@@ -655,10 +739,10 @@ export default function Home() {
                   </span>
                 </div>
               )}
-              
+
               <div className="w-full bg-muted rounded-full h-2 mb-4">
-                <div 
-                  className="bg-primary h-2 rounded-full transition-all duration-300" 
+                <div
+                  className="bg-primary h-2 rounded-full transition-all duration-300"
                   style={{ width: `${cycleProgressPercent}%` }}
                   data-testid="cycle-progress-bar"
                 ></div>
@@ -682,7 +766,7 @@ export default function Home() {
                   ))}
                 </div>
               )}
-              
+
               {/* Current Phase Indicator */}
               {currentPhase && (
                 <div className="mb-4 p-3 bg-muted/50 rounded-lg border border-border" data-testid="phase-indicator">
@@ -697,7 +781,7 @@ export default function Home() {
                   </p>
                 </div>
               )}
-              
+
               <div className="flex justify-between text-sm">
                 <div>
                   <p className="text-muted-foreground">Start Date</p>
@@ -741,10 +825,10 @@ export default function Home() {
           <Card className="rounded-2xl p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="flex items-center space-x-3">
-              <Lightbulb className="text-muted-foreground" size={20} />
-              <h3 className="font-semibold text-card-foreground" data-testid="insights-title">
+                <Lightbulb className="text-muted-foreground" size={20} />
+                <h3 className="font-semibold text-card-foreground" data-testid="insights-title">
                   Personalized Insights
-              </h3>
+                </h3>
               </div>
               <Popover>
                 <PopoverTrigger asChild>
@@ -769,15 +853,15 @@ export default function Home() {
                 </PopoverContent>
               </Popover>
             </div>
-            
+
             {(() => {
               const selectedDateStart = startOfDay(selectedInsightDate);
               const cycleStartDate = startOfDay(new Date(activeCycle.startDate));
               const estimatedLength = getEstimatedCycleLength(activeCycle.type);
-              
+
               // Check if date is before cycle start
               const isBeforeCycle = selectedDateStart < cycleStartDate;
-              
+
               // Check if date is after cycle end (if cycle has end date)
               // No limit on cycle length - cycles can go for several months
               let isAfterCycle = false;
@@ -785,7 +869,7 @@ export default function Home() {
                 const cycleEndDate = startOfDay(new Date(activeCycle.endDate));
                 isAfterCycle = selectedDateStart > cycleEndDate;
               }
-              
+
               if (isBeforeCycle) {
                 return (
                   <div className="text-center py-6">
@@ -796,7 +880,7 @@ export default function Home() {
                   </div>
                 );
               }
-              
+
               if (isAfterCycle && activeCycle.endDate) {
                 const endDateText = new Date(activeCycle.endDate).toLocaleDateString('en-AU');
                 return (
@@ -808,7 +892,7 @@ export default function Home() {
                   </div>
                 );
               }
-              
+
               if (insightsLoading) {
                 return (
                   <p className="text-sm text-muted-foreground" data-testid="insights-loading">
@@ -816,7 +900,7 @@ export default function Home() {
                   </p>
                 );
               }
-              
+
               if (todaysInsights) {
                 return (
                   <>
@@ -830,68 +914,68 @@ export default function Home() {
                         </Badge>
                       )}
                     </div>
-                {/* Medical Details */}
-                <div className="mb-4">
-                  <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
-                    <Stethoscope size={14} className="text-primary" />
-                    <span>Medical Information</span>
-                  </h4>
-                  <p className="text-sm text-muted-foreground" data-testid="insights-medical">
-                    {todaysInsights.medicalDetails}
-                  </p>
-                </div>
+                    {/* Medical Details */}
+                    <div className="mb-4">
+                      <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
+                        <Stethoscope size={14} className="text-primary" />
+                        <span>Medical Information</span>
+                      </h4>
+                      <p className="text-sm text-muted-foreground" data-testid="insights-medical">
+                        {todaysInsights.medicalDetails}
+                      </p>
+                    </div>
 
-                {/* Monitoring Procedures */}
-                {todaysInsights.monitoringProcedures && (
-                  <div className="mb-4">
-                    <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
-                      <ClipboardList size={14} className="text-sky-500" />
-                      <span>Monitoring & Procedures</span>
-                    </h4>
-                    <p className="text-sm text-muted-foreground" data-testid="insights-monitoring">
-                      {todaysInsights.monitoringProcedures}
-                    </p>
-                  </div>
-                )}
-                
-                {/* Patient Insights */}
-                <div className="mb-4">
-                  <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
-                    <Activity size={14} className="text-blue-500" />
-                    <span>What to Expect</span>
-                  </h4>
-                  <p className="text-sm text-muted-foreground" data-testid="insights-patient">
-                    {todaysInsights.patientInsights}
-                  </p>
-                </div>
-                
-                {/* Tips */}
-                {todaysInsights.tips && todaysInsights.tips.length > 0 && (
-                  <div>
-                    <h4 className="font-medium text-card-foreground mb-3 flex items-center space-x-2">
-                      <Lightbulb size={14} className="text-yellow-500" />
-                      <span>Today's Tips</span>
-                    </h4>
-                    <ul className="space-y-2">
-                      {todaysInsights.tips.map((tip: string, index: number) => (
-                        <li key={index} className="flex items-start space-x-2">
-                          <div className="w-1.5 h-1.5 bg-primary rounded-full mt-2 flex-shrink-0"></div>
-                          <span className="text-sm text-muted-foreground" data-testid={`suggestion-${index}`}>
-                            {tip}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
+                    {/* Monitoring Procedures */}
+                    {todaysInsights.monitoringProcedures && (
+                      <div className="mb-4">
+                        <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
+                          <ClipboardList size={14} className="text-sky-500" />
+                          <span>Monitoring & Procedures</span>
+                        </h4>
+                        <p className="text-sm text-muted-foreground" data-testid="insights-monitoring">
+                          {todaysInsights.monitoringProcedures}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Patient Insights */}
+                    <div className="mb-4">
+                      <h4 className="font-medium text-card-foreground mb-2 flex items-center space-x-2">
+                        <Activity size={14} className="text-blue-500" />
+                        <span>What to Expect</span>
+                      </h4>
+                      <p className="text-sm text-muted-foreground" data-testid="insights-patient">
+                        {todaysInsights.patientInsights}
+                      </p>
+                    </div>
+
+                    {/* Tips */}
+                    {todaysInsights.tips && todaysInsights.tips.length > 0 && (
+                      <div>
+                        <h4 className="font-medium text-card-foreground mb-3 flex items-center space-x-2">
+                          <Lightbulb size={14} className="text-yellow-500" />
+                          <span>Today's Tips</span>
+                        </h4>
+                        <ul className="space-y-2">
+                          {todaysInsights.tips.map((tip: string, index: number) => (
+                            <li key={index} className="flex items-start space-x-2">
+                              <div className="w-1.5 h-1.5 bg-primary rounded-full mt-2 flex-shrink-0"></div>
+                              <span className="text-sm text-muted-foreground" data-testid={`suggestion-${index}`}>
+                                {tip}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
                 );
               }
-              
+
               return (
                 <p className="text-sm text-muted-foreground" data-testid="insights-no-data">
                   No insights available for the selected date.
-              </p>
+                </p>
               );
             })()}
           </Card>

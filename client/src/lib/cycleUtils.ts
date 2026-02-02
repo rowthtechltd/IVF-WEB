@@ -834,10 +834,11 @@ export async function detectCurrentPhase(
   
   // IVF Fresh Cycle Phases
   if (normalizedType === 'ivf_fresh') {
-    // Phase 7: Testing (Day 32+)
+    // Phase 7: Testing (Day 32+) - Note: CSV data should be used instead
+    // This is a fallback only if CSV data is not available
     if (currentDay >= 32 || isMilestoneActive('beta-test') || isMilestoneActive('Pregnancy Blood Test')) {
       return {
-        name: 'Testing Phase',
+        name: 'Transfer Phase', // Match CSV: IVF_TRANSFER
         description: 'Pregnancy blood test (BETA hCG) to determine success',
         color: 'text-purple-600',
         icon: '🔬',
@@ -947,10 +948,11 @@ export async function detectCurrentPhase(
   
   // Frozen Embryo Transfer (FET) Phases
   if (normalizedType === 'fet' || normalizedType === 'ivf_frozen') {
-    // Phase 4: Testing (Day 27+)
+    // Phase 4: Testing (Day 27+) - Note: CSV data should be used instead
+    // This is a fallback only if CSV data is not available
     if (currentDay >= 27 || isMilestoneActive('beta-test')) {
       return {
-        name: 'Testing Phase',
+        name: 'Two-Week Wait', // Match CSV: FET_WAIT
         description: 'Pregnancy blood test (BETA hCG)',
         color: 'text-purple-600',
         icon: '🔬',
@@ -995,27 +997,29 @@ export async function detectCurrentPhase(
       };
     }
     
-    // Phase 1: Preparation (Days 1-9)
+    // Phase 1: Follicular Phase (Days 1-3) - Use CSV data instead
+    // This fallback should rarely be used if CSV data is loaded properly
     return {
-      name: 'Cycle Preparation',
-      description: 'Hormone preparation for frozen transfer',
+      name: 'Follicular Phase',
+      description: 'Period starts new cycle',
       color: 'text-slate-600',
       icon: '📋',
       tips: [
         'Set medication reminders',
         'Track any side effects',
         'Keep medication diary',
-        'Extra monitoring appointments expected'
+        'Monitor for side effects'
       ]
     };
   }
   
   // IUI (Intrauterine Insemination) Phases
   if (normalizedType === 'iui') {
-    // Phase 4: Testing (Day 28+)
+    // Phase 4: Testing (Day 28+) - Note: CSV data should be used instead
+    // This is a fallback only if CSV data is not available
     if (currentDay >= 28 || isMilestoneActive('beta-test')) {
       return {
-        name: 'Testing Phase',
+        name: 'Two-Week Wait', // Match CSV: IUI_WAIT
         description: 'Pregnancy blood test',
         color: 'text-purple-600',
         icon: '🔬',

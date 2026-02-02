@@ -226,9 +226,9 @@ const IVF_FROZEN_TEMPLATE: CycleStageTemplateSeed[] = [
   {
     cycleType: "ivf_frozen",
     stage: "Medication starts",
-    dayLabel: "Day 15",
-    dayStart: 15,
-    dayEnd: 15,
+    dayLabel: "Day 14",
+    dayStart: 14,
+    dayEnd: 14,
     medicalDetails:
       "Progesterone support starts as the corpus luteum forms post-ovulation (or trigger), supplementing natural progesterone to maintain and thicken the endometrium for potential implantation",
     monitoringProcedures: "Progesterone supports the uterine lining.",

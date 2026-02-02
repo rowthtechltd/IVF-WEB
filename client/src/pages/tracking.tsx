@@ -781,20 +781,58 @@ export default function Tracking() {
     retry: 2,
   });
 
-  const addMilestoneOptions = [
-    { value: "baseline-blood-test", label: "Baseline blood test" },
-    { value: "monitoring-blood-test", label: "Monitoring blood test" },
-    { value: "monitoring-ultrasound", label: "Monitoring ultrasound" },
-    { value: "medication-start", label: "Medication start" },
-    { value: "ovulation-detected", label: "Ovulation detected" },
-    { value: "trigger-injection", label: "Trigger injection" },
-    { value: "egg-retrieval", label: "Egg retrieval" },
-    { value: "insemination-iui", label: "Insemination (IUI)" },
-    { value: "embryo-transfer", label: "Embryo transfer" },
-    { value: "eggs-frozen", label: "Eggs frozen" },
-    { value: "pregnancy-blood-test", label: "Pregnancy blood test" },
-    { value: "other", label: "Other" },
-  ];
+  // Get filtered milestone options based on cycle type
+  const getAddMilestoneOptions = () => {
+    if (!activeCycle) {
+      return [
+        { value: "cycle-day-1", label: "Cycle day 1" },
+        { value: "baseline-blood-test", label: "Baseline blood test" },
+        { value: "monitoring-blood-test", label: "Monitoring blood test" },
+        { value: "monitoring-ultrasound", label: "Monitoring ultrasound" },
+        { value: "medication-start", label: "Medication start" },
+        { value: "ovulation-detected", label: "Ovulation detected" },
+        { value: "trigger-injection", label: "Trigger injection" },
+        { value: "egg-retrieval", label: "Egg retrieval" },
+        { value: "insemination-iui", label: "Insemination (IUI)" },
+        { value: "embryo-transfer", label: "Embryo transfer" },
+        { value: "eggs-frozen", label: "Eggs frozen" },
+        { value: "pregnancy-blood-test", label: "Pregnancy blood test" },
+        { value: "other", label: "Other" },
+      ];
+    }
+
+    // FET cycles: Only show these 7 milestones in exact order
+    if (activeCycle.type === "ivf-frozen" || activeCycle.type === "FET") {
+      return [
+        { value: "cycle-day-1", label: "Cycle day 1" },
+        { value: "monitoring-blood-test", label: "Monitoring blood test" },
+        { value: "monitoring-ultrasound", label: "Monitoring ultrasound" },
+        { value: "medication-start", label: "Medication start" },
+        { value: "ovulation-detected", label: "Ovulation detected" },
+        { value: "embryo-transfer", label: "Embryo transfer" },
+        { value: "pregnancy-blood-test", label: "Pregnancy blood test" },
+      ];
+    }
+
+    // Default options for other cycle types
+    return [
+      { value: "cycle-day-1", label: "Cycle day 1" },
+      { value: "baseline-blood-test", label: "Baseline blood test" },
+      { value: "monitoring-blood-test", label: "Monitoring blood test" },
+      { value: "monitoring-ultrasound", label: "Monitoring ultrasound" },
+      { value: "medication-start", label: "Medication start" },
+      { value: "ovulation-detected", label: "Ovulation detected" },
+      { value: "trigger-injection", label: "Trigger injection" },
+      { value: "egg-retrieval", label: "Egg retrieval" },
+      { value: "insemination-iui", label: "Insemination (IUI)" },
+      { value: "embryo-transfer", label: "Embryo transfer" },
+      { value: "eggs-frozen", label: "Eggs frozen" },
+      { value: "pregnancy-blood-test", label: "Pregnancy blood test" },
+      { value: "other", label: "Other" },
+    ];
+  };
+
+  const addMilestoneOptions = getAddMilestoneOptions();
 
   const formatMilestoneTitle = (title: string) => {
     if (!title) return title;
@@ -920,7 +958,7 @@ export default function Tracking() {
         }
 
         const resolvedPhase = stageInfo?.name
-          ? { ...phase, name: stageInfo.name, description: "" }
+          ? { ...phase, name: stageInfo.name, description: stageInfo.details || phase.description }
           : phase;
 
         setCurrentPhase(resolvedPhase);
