@@ -448,6 +448,48 @@ const STAGE_DATA: StageData[] = [
   { stage_id: "IVF_TRANSFER", cycle_template_id: "IVF", stage_name: "Transfer Phase", start_milestone_id: "IVF_EMBRYO_TRANSFER", expected_date: 9, end_milestone_id: "IVF_PREGNANCY_TEST", expected_date2: 11, ui_priority: 4, details: "Prioritise gentle movement and reduce stress\nMagnesium-rich foods, stay hydrated" },
 ];
 
+const MILESTONE_ID_MAPPINGS: { [key: string]: string[] } = {
+  // IVF milestones
+  'stimulationstart': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
+  'stimulation': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
+  'monitoring': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
+  'monitoringscan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
+  'scan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
+  'antagonist': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
+  'antagoniststart': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
+  'trigger': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
+  'triggershot': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
+  'eggcollection': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
+  'eggretrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
+  'retrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
+  'embryotransfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
+  'transfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
+  'frozentransfer': ['FET_TRANSFER'],
+  'pregnancytest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
+  'betatest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
+  'pregnancybloodtest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
+  // FET milestones
+  'day1': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
+  'period': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
+  'menstrualcyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
+  'cyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
+  'menstrual': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
+  'lh': ['FET_LH_OV'],
+  'ovulation': ['FET_LH_OV', 'IUI_TRIGGER'],
+  'progesterone': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
+  'progesteronestart': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
+  'luteal': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
+  // IUI milestones
+  'insemination': ['IUI_INSEMINATION'],
+  'iui': ['IUI_INSEMINATION'],
+  'iuiinsemination': ['IUI_INSEMINATION'],
+  // Egg freezing
+  'baseline': ['EGG_FREEZ_BASELINE_BLOODS'],
+  'baselinebloods': ['EGG_FREEZ_BASELINE_BLOODS'],
+  'eggfreeze': ['EGG_FREEZ_EGG_FREEZE'],
+  'eggfreezing': ['EGG_FREEZ_EGG_FREEZE'],
+};
+
 // Map milestone type/title to milestone ID for stage lookup
 function mapMilestoneToStageId(milestoneType: string, milestoneTitle: string, cycleType: string): string | null {
   const normalizedType = milestoneType.toLowerCase().replace(/[-\s_]/g, '_');
@@ -509,41 +551,52 @@ function mapMilestoneToStageId(milestoneType: string, milestoneTitle: string, cy
     'eggfreezing': ['EGG_FREEZ_EGG_FREEZE'],
   };
   
-  // Try to find matching milestone ID - normalize both type and title
   const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-  const searchKey = normalizeKey(normalizedType || normalizedTitle);
-  const possibleIds = milestoneMappings[searchKey] || [];
-  
-  // Filter by cycle template
-  const filteredIds = possibleIds.filter(id => {
-    if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
-    if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
-    if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
-    if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
-    return false;
-  });
-  
-  // Find stage that contains this milestone ID
-  for (const stage of STAGE_DATA) {
-    if (stage.cycle_template_id !== cycleTemplateId) continue;
-    
-    for (const id of filteredIds) {
-      if (stage.start_milestone_id === id || stage.end_milestone_id === id) {
+
+  const findStageId = (searchKey: string): string | null => {
+    if (!searchKey) return null;
+    const possibleIds = milestoneMappings[searchKey] || [];
+
+    const filteredIds = possibleIds.filter(id => {
+      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
+      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
+      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
+      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
+      return false;
+    });
+
+    for (const stage of STAGE_DATA) {
+      if (stage.cycle_template_id !== cycleTemplateId) continue;
+      if (filteredIds.includes(stage.start_milestone_id)) {
         return stage.stage_id;
       }
     }
-    
-    // Also try direct matching with normalized strings
-    const normalizeId = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-    const startIdNormalized = normalizeId(stage.start_milestone_id);
-    const endIdNormalized = normalizeId(stage.end_milestone_id);
-    if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
-        searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
-      return stage.stage_id;
+
+    for (const stage of STAGE_DATA) {
+      if (stage.cycle_template_id !== cycleTemplateId) continue;
+      if (filteredIds.includes(stage.end_milestone_id)) {
+        return stage.stage_id;
+      }
     }
-  }
-  
-  return null;
+
+    const normalizeId = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
+    for (const stage of STAGE_DATA) {
+      if (stage.cycle_template_id !== cycleTemplateId) continue;
+      const startIdNormalized = normalizeId(stage.start_milestone_id);
+      const endIdNormalized = normalizeId(stage.end_milestone_id);
+      if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
+          searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
+        return stage.stage_id;
+      }
+    }
+
+    return null;
+  };
+
+  const stageIdFromType = findStageId(normalizeKey(normalizedType));
+  if (stageIdFromType) return stageIdFromType;
+
+  return findStageId(normalizeKey(normalizedTitle));
 }
 
 function mapMilestoneToStageIdFromData(
@@ -606,36 +659,116 @@ function mapMilestoneToStageIdFromData(
   };
 
   const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-  const searchKey = normalizeKey(normalizedType || normalizedTitle);
-  const possibleIds = milestoneMappings[searchKey] || [];
 
-  const filteredIds = possibleIds.filter(id => {
-    if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
-    if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
-    if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
-    if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
-    return false;
-  });
+  const findStageId = (searchKey: string): string | null => {
+    if (!searchKey) return null;
+    const possibleIds = milestoneMappings[searchKey] || [];
 
-  for (const stage of stageData) {
-    if (stage.cycleTemplateId !== cycleTemplateId) continue;
+    const filteredIds = possibleIds.filter(id => {
+      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
+      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
+      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
+      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
+      return false;
+    });
 
-    for (const id of filteredIds) {
-      if (stage.startMilestoneId === id || stage.endMilestoneId === id) {
+    for (const stage of stageData) {
+      if (stage.cycleTemplateId !== cycleTemplateId) continue;
+      if (filteredIds.includes(stage.startMilestoneId)) {
+        return stage.stageId;
+      }
+    }
+
+    for (const stage of stageData) {
+      if (stage.cycleTemplateId !== cycleTemplateId) continue;
+      if (filteredIds.includes(stage.endMilestoneId)) {
         return stage.stageId;
       }
     }
 
     const normalizeId = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-    const startIdNormalized = normalizeId(stage.startMilestoneId);
-    const endIdNormalized = normalizeId(stage.endMilestoneId);
-    if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
-        searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
-      return stage.stageId;
+    for (const stage of stageData) {
+      if (stage.cycleTemplateId !== cycleTemplateId) continue;
+      const startIdNormalized = normalizeId(stage.startMilestoneId);
+      const endIdNormalized = normalizeId(stage.endMilestoneId);
+      if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
+          searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
+        return stage.stageId;
+      }
     }
+
+    return null;
+  };
+
+  const stageIdFromType = findStageId(normalizeKey(normalizedType));
+  if (stageIdFromType) return stageIdFromType;
+
+  return findStageId(normalizeKey(normalizedTitle));
+}
+
+function resolveCycleTemplateId(cycleType: string): string {
+  const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
+  if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
+    return 'IVF';
+  }
+  if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
+    return 'FET';
+  }
+  if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
+    return 'EGG_FREEZ';
+  }
+  if (normalizedCycleType === 'IUI') {
+    return 'IUI';
+  }
+  return normalizedCycleType;
+}
+
+function mapMilestoneToTemplateId(
+  milestoneType: string,
+  milestoneTitle: string,
+  cycleType: string
+): string | null {
+  const cycleTemplateId = resolveCycleTemplateId(cycleType);
+  const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
+
+  const findMilestoneId = (searchKey: string): string | null => {
+    if (!searchKey) return null;
+    const possibleIds = MILESTONE_ID_MAPPINGS[searchKey] || [];
+    const filteredIds = possibleIds.filter(id => {
+      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
+      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
+      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
+      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
+      return false;
+    });
+    return filteredIds[0] || null;
+  };
+
+  return (
+    findMilestoneId(normalizeKey(milestoneType)) ||
+    findMilestoneId(normalizeKey(milestoneTitle))
+  );
+}
+
+function toDayKey(value?: string | Date): number | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / MS_IN_DAY;
   }
 
-  return null;
+  const stringValue = String(value);
+  const match = stringValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    return Date.UTC(year, month, day) / MS_IN_DAY;
+  }
+
+  const parsed = new Date(stringValue);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) / MS_IN_DAY;
 }
 
 // Get stage details for a milestone
@@ -676,19 +809,7 @@ export function getStageInfoFromData(
   milestoneTitle: string,
   cycleDay?: number
 ): { name: string; details: string } | null {
-  const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
-  
-  // Map cycle type
-  let cycleTemplateId = normalizedCycleType;
-  if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
-    cycleTemplateId = 'IVF';
-  } else if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
-    cycleTemplateId = 'FET';
-  } else if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
-    cycleTemplateId = 'EGG_FREEZ';
-  } else if (normalizedCycleType === 'IUI') {
-    cycleTemplateId = 'IUI';
-  }
+  const cycleTemplateId = resolveCycleTemplateId(cycleType);
   
   // Try to find stage by milestone ID
   const stageId = mapMilestoneToStageIdFromData(
@@ -711,8 +832,12 @@ export function getStageInfoFromData(
     );
     
     if (matchingStages.length > 0) {
-      // Return the stage with highest UI priority
-      const sorted = matchingStages.sort((a, b) => (a.uiPriority ?? 0) - (b.uiPriority ?? 0));
+      // Return the most advanced stage when ranges overlap
+      const sorted = matchingStages.sort((a, b) => {
+        const priorityDiff = (b.uiPriority ?? 0) - (a.uiPriority ?? 0);
+        if (priorityDiff !== 0) return priorityDiff;
+        return (b.expectedDate ?? 0) - (a.expectedDate ?? 0);
+      });
       return { name: sorted[0].stageName, details: sorted[0].details };
     }
     
@@ -729,6 +854,84 @@ export function getStageInfoFromData(
   }
   
   return null;
+}
+
+export function getStageInfoFromMilestones(
+  stageData: StageReferenceData[] | null,
+  cycleType: string,
+  milestones: Array<{
+    type: string;
+    title: string;
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+  }> = [],
+  referenceDate: Date = new Date(),
+): { name: string; details: string } | null {
+  if (!cycleType || milestones.length === 0) return null;
+
+  const data =
+    stageData && stageData.length > 0
+      ? stageData
+      : STAGE_DATA.map((stage) => ({
+          stageId: stage.stage_id,
+          cycleTemplateId: stage.cycle_template_id,
+          stageName: stage.stage_name,
+          startMilestoneId: stage.start_milestone_id,
+          expectedDate: stage.expected_date,
+          endMilestoneId: stage.end_milestone_id,
+          expectedDate2: stage.expected_date2,
+          uiPriority: stage.ui_priority,
+          details: stage.details,
+        }));
+
+  const cycleTemplateId = resolveCycleTemplateId(cycleType);
+  const referenceKey = toDayKey(referenceDate);
+  if (referenceKey === null) return null;
+
+  const milestoneDayById = new Map<string, number>();
+  for (const milestone of milestones) {
+    const milestoneId = mapMilestoneToTemplateId(milestone.type, milestone.title, cycleType);
+    if (!milestoneId) continue;
+
+    const dayKey = toDayKey(milestone.startDate || milestone.date || milestone.endDate);
+    if (dayKey === null) continue;
+
+    const existing = milestoneDayById.get(milestoneId);
+    if (existing === undefined || dayKey < existing) {
+      milestoneDayById.set(milestoneId, dayKey);
+    }
+  }
+
+  const candidates = data.filter((stage) => {
+    if (stage.cycleTemplateId !== cycleTemplateId) return false;
+    const startDay = milestoneDayById.get(stage.startMilestoneId);
+    const endDay = milestoneDayById.get(stage.endMilestoneId);
+
+    if (startDay === undefined && endDay === undefined) {
+      return false;
+    }
+
+    if (startDay !== undefined && endDay !== undefined) {
+      return referenceKey >= startDay && referenceKey <= endDay;
+    }
+
+    if (startDay !== undefined) {
+      return referenceKey >= startDay;
+    }
+
+    return referenceKey <= (endDay as number);
+  });
+
+  if (!candidates.length) return null;
+
+  const sorted = candidates.sort((a, b) => {
+    const priorityDiff = (b.uiPriority ?? 0) - (a.uiPriority ?? 0);
+    if (priorityDiff !== 0) return priorityDiff;
+    return (b.expectedDate ?? 0) - (a.expectedDate ?? 0);
+  });
+
+  return { name: sorted[0].stageName, details: sorted[0].details };
 }
 
 // Get milestone template by milestone type/name

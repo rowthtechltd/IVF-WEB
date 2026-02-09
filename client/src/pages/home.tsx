@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar as CalendarIcon, Lightbulb, Stethoscope, Activity, BookOpen, ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import type { Cycle } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getStageInfo, type StageReferenceData } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getStageInfo, getStageInfoFromMilestones, type StageReferenceData } from "@/lib/cycleUtils";
 import { apiRequest } from "@/lib/queryClient";
 import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
@@ -405,7 +405,8 @@ export default function Home() {
 
         let phase: CyclePhase;
         let milestoneTemplate: any = null;
-        let stageInfo: { name: string; details: string } | null = null;
+        let stageInfo: { name: string; details: string } | null =
+          getStageInfoFromMilestones(stageReferenceData, activeCycle.type, milestones);
 
         if (latestActiveMilestone) {
           // Use milestone-based phase detection
@@ -422,20 +423,22 @@ export default function Home() {
             const milestoneDay = milestoneTemplate.day || cycleDay;
             
             // Get stage info from CSV data (prioritize this over hardcoded phases)
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  milestoneDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  milestoneDay,
-                );
+            if (!stageInfo) {
+              stageInfo = stageReferenceData.length
+                ? getStageInfoFromData(
+                    stageReferenceData,
+                    activeCycle.type,
+                    latestActiveMilestone.type,
+                    latestActiveMilestone.title,
+                    milestoneDay,
+                  )
+                : getStageInfo(
+                    activeCycle.type,
+                    latestActiveMilestone.type,
+                    latestActiveMilestone.title,
+                    milestoneDay,
+                  );
+            }
             
             // Fallback to detectCurrentPhase if no stage info found
             phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
@@ -444,20 +447,22 @@ export default function Home() {
             const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
             
             // Get stage info from CSV data
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  cycleDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  cycleDay,
-                );
+            if (!stageInfo) {
+              stageInfo = stageReferenceData.length
+                ? getStageInfoFromData(
+                    stageReferenceData,
+                    activeCycle.type,
+                    latestActiveMilestone.type,
+                    latestActiveMilestone.title,
+                    cycleDay,
+                  )
+                : getStageInfo(
+                    activeCycle.type,
+                    latestActiveMilestone.type,
+                    latestActiveMilestone.title,
+                    cycleDay,
+                  );
+            }
             
             phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
           }
@@ -470,25 +475,27 @@ export default function Home() {
           milestoneTemplate = await getMilestoneForDay(activeCycle.type, cycleDay, allMilestones);
 
           // Get stage details by cycle day from CSV
-          if (milestoneTemplate) {
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  milestoneTemplate.name || '',
-                  milestoneTemplate.name || '',
-                  cycleDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  milestoneTemplate.name || '',
-                  milestoneTemplate.name || '',
-                  cycleDay,
-                );
-          } else {
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
-              : getStageInfo(activeCycle.type, '', '', cycleDay);
+          if (!stageInfo) {
+            if (milestoneTemplate) {
+              stageInfo = stageReferenceData.length
+                ? getStageInfoFromData(
+                    stageReferenceData,
+                    activeCycle.type,
+                    milestoneTemplate.name || '',
+                    milestoneTemplate.name || '',
+                    cycleDay,
+                  )
+                : getStageInfo(
+                    activeCycle.type,
+                    milestoneTemplate.name || '',
+                    milestoneTemplate.name || '',
+                    cycleDay,
+                  );
+            } else {
+              stageInfo = stageReferenceData.length
+                ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
+                : getStageInfo(activeCycle.type, '', '', cycleDay);
+            }
           }
           
           phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
@@ -525,6 +532,8 @@ export default function Home() {
     milestonesKey,
     selectedInsightDate,
     contentBlocks.length,
+    stageReferenceData.length,
+    isLoadingStages,
   ]);
 
   // Load relevant educational articles based on phase and cycle type
