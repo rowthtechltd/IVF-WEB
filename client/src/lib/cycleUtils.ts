@@ -62,6 +62,82 @@ async function loadCycleData(): Promise<CycleData> {
   }
 }
 
+// Define the expected order of milestones for each cycle type
+const MILESTONE_ORDER: Record<string, string[]> = {
+  'ivf': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Stimulation injections start',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Antagonist injections start',
+    'Trigger injection',
+    'Egg retrieval',
+    'Embryo transfer',
+    'Embryos frozen',
+    'Pregnancy blood test'
+  ],
+  'iui': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Trigger injection',
+    'Insemination (IUI)',
+    'Medication starts',
+    'Pregnancy blood test'
+  ],
+  'fet': [
+    'Cycle day 1',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Ovulation detected',
+    'Medication starts',
+    'Embryo transfer',
+    'Pregnancy blood test'
+  ],
+  'egg_freezing': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Stimulation injections start',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Antagonist injections start',
+    'Trigger injection',
+    'Egg retrieval',
+    'Eggs frozen'
+  ]
+};
+
+// Sort milestones according to their expected order
+function sortMilestones(milestones: Milestone[], cycleType: string): Milestone[] {
+  const normalizedType = normalizeCycleType(cycleType);
+  const expectedOrder = MILESTONE_ORDER[normalizedType] || [];
+  
+  if (expectedOrder.length === 0) {
+    // If no predefined order, sort by day number
+    return milestones.sort((a, b) => a.day - b.day);
+  }
+
+  // Sort by the predefined order, then by day number for any not in the list
+  return milestones.sort((a, b) => {
+    const aIndex = expectedOrder.indexOf(a.name);
+    const bIndex = expectedOrder.indexOf(b.name);
+    
+    // If both are in the expected order, sort by their position
+    if (aIndex !== -1 && bIndex !== -1) {
+      return aIndex - bIndex;
+    }
+    
+    // If only one is in the expected order, prioritize it
+    if (aIndex !== -1) return -1;
+    if (bIndex !== -1) return 1;
+    
+    // If neither is in the expected order, sort by day number
+    return a.day - b.day;
+  });
+}
+
 // Get milestones for a specific cycle type
 export async function getMilestonesForCycle(cycleType: string): Promise<Milestone[]> {
   const data = await loadCycleData();
@@ -70,7 +146,8 @@ export async function getMilestonesForCycle(cycleType: string): Promise<Mileston
   const normalizedType = normalizeCycleType(cycleType);
 
   if (data[normalizedType]) {
-    return data[normalizedType].milestones;
+    // Sort milestones to ensure consistent ordering
+    return sortMilestones(data[normalizedType].milestones, cycleType);
   }
 
   // Return empty array if cycle type not found
