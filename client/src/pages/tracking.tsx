@@ -23,7 +23,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import type { Cycle, Medication, Symptom, Appointment, TestResult, Milestone, Event } from "@shared/schema";
-import { getMilestonesForCycle, getMilestoneByName, detectCurrentPhase, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay, getLatestActiveMilestone, getMilestoneByType, getStageInfo, getStageInfoFromData, getMilestoneSummary, type StageReferenceData } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getMilestoneByName, type CyclePhase, getMilestoneForDay, getEstimatedCycleLength, calculateCycleDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getMilestoneSummary, type StageReferenceData, getStageInfoWithJsonFallback } from "@/lib/cycleUtils";
 import { loadMedicationData, getMedicationInfo, getMedicationInfoById, createMedicationInfo, type MedicationInfo } from "@/lib/medicationUtils";
 
 interface CycleSummaryData {
@@ -480,7 +480,7 @@ export default function Tracking() {
       setQuickEventTime("");
     }
   };
-  const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
+  const [currentPhase, setCurrentPhase] = useState<StageDetectionResult | null>(null);
   const [currentMilestoneTemplate, setCurrentMilestoneTemplate] = useState<any>(null);
   const [currentStageDetails, setCurrentStageDetails] = useState<string | null>(null);
   
@@ -865,116 +865,18 @@ export default function Tracking() {
     
     const loadCurrentPhase = async () => {
       try {
-        // First, try to get the latest active milestone (in-progress or completed)
-        const latestActiveMilestone = getLatestActiveMilestone(milestones);
-        
-        let phase: CyclePhase;
-        let milestoneTemplate: any = null;
-        let stageInfo: { name: string; details: string } | null = null;
-        
-        if (latestActiveMilestone) {
-          // Use milestone-based phase detection
-          // Get the milestone template to find which phase it belongs to
-          milestoneTemplate = await getMilestoneByType(
-            activeCycle.type,
-            latestActiveMilestone.type,
-            latestActiveMilestone.title
-          );
-          
-          if (milestoneTemplate) {
-            // Find the phase that corresponds to this milestone
-            // We'll use the milestone's day to determine phase, but prioritize the milestone status
-            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-            // Use milestone day if available, otherwise use current cycle day
-            const milestoneDay = milestoneTemplate.day || cycleDay;
-            phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
-            
-            // Get stage details from Excel data
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  milestoneDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  milestoneDay,
-                );
-          } else {
-            // Fallback: use cycle day but with milestone context
-            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-            phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
-            
-            // Try to get stage details from milestone type/title
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  cycleDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  latestActiveMilestone.type,
-                  latestActiveMilestone.title,
-                  cycleDay,
-                );
-          }
-        } else {
-          // No active milestone, use cycle day
-          const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-          phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
-          
-          // Try to get milestone template for current day as fallback
-          const allMilestones = await getMilestonesForCycle(activeCycle.type);
-          milestoneTemplate = await getMilestoneForDay(activeCycle.type, cycleDay, allMilestones);
-          
-          // Get stage details by cycle day
-          if (milestoneTemplate) {
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(
-                  stageReferenceData,
-                  activeCycle.type,
-                  milestoneTemplate.name || '',
-                  milestoneTemplate.name || '',
-                  cycleDay,
-                )
-              : getStageInfo(
-                  activeCycle.type,
-                  milestoneTemplate.name || '',
-                  milestoneTemplate.name || '',
-                  cycleDay,
-                );
-          } else {
-            stageInfo = stageReferenceData.length
-              ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
-              : getStageInfo(activeCycle.type, '', '', cycleDay);
-          }
-        }
+        // Use the new JSON-based stage detection
+        const stageResult = await getStageInfoWithJsonFallback(
+          stageReferenceData,
+          activeCycle,
+          milestones,
+          calculateCycleDay(activeCycle.startDate)
+        );
 
-        const resolvedPhase = stageInfo?.name
-          ? { ...phase, name: stageInfo.name, description: stageInfo.details || phase.description }
-          : phase;
-
-        setCurrentPhase(resolvedPhase);
-        setCurrentMilestoneTemplate(milestoneTemplate);
-        setCurrentStageDetails(stageInfo?.details ?? null);
-        
-        // Debug logging
-        if (!stageInfo?.details) {
-          console.log('Stage details not found:', {
-            cycleType: activeCycle.type,
-            latestActiveMilestone: latestActiveMilestone ? {
-              type: latestActiveMilestone.type,
-              title: latestActiveMilestone.title
-            } : null,
-            cycleDay: latestActiveMilestone ? null : Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
-          });
+        if (stageResult) {
+          setCurrentPhase(stageResult);
+          setCurrentMilestoneTemplate(null); // Not needed with new approach
+          setCurrentStageDetails(stageResult.stage.details || null);
         }
       } catch (error) {
         console.error('Error detecting current phase:', error);
@@ -2722,14 +2624,44 @@ export default function Tracking() {
                   {currentPhase && (
                     <div className="mb-4 p-4 bg-muted/50 rounded-lg border border-border" data-testid="phase-indicator-tracking">
                       <div className="flex items-center space-x-2 mb-2">
-                        <span className="text-xl" role="img" aria-label="phase-icon">{currentPhase.icon}</span>
-                        <h4 className={`font-semibold ${currentPhase.color}`} data-testid="phase-name-tracking">
-                          {currentPhase.name}
+                        <span className="text-xl" role="img" aria-label="phase-icon">🔄</span>
+                        <h4 className="font-semibold text-slate-600" data-testid="phase-name-tracking">
+                          {currentPhase.stage.name}
                         </h4>
+                        {/* Source indicator */}
+                        <div className="flex items-center space-x-1">
+                          {currentPhase.source === 'current_milestone' && (
+                            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full" title="Based on current milestone">
+                              Current
+                            </span>
+                          )}
+                          {currentPhase.source === 'fallback_milestone' && (
+                            <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full" title={`Based on recent progress (${currentPhase.fallbackMilestone?.daysAgo} days ago)`}>
+                              Recent
+                            </span>
+                          )}
+                          {currentPhase.source === 'day_based' && (
+                            <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" title="Estimated based on cycle day">
+                              Estimated
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      {currentPhase.description && (
+                      {currentPhase.stage.description && (
                         <p className="text-sm text-muted-foreground mb-3" data-testid="phase-description-tracking">
-                          {currentPhase.description}
+                          {currentPhase.stage.description}
+                        </p>
+                      )}
+                      
+                      {/* Additional context for fallback scenarios */}
+                      {currentPhase.source === 'fallback_milestone' && currentPhase.fallbackMilestone && (
+                        <p className="text-xs text-muted-foreground mb-2 italic">
+                          Based on recent progress from {currentPhase.fallbackMilestone.title}
+                        </p>
+                      )}
+                      {currentPhase.confidence === 'low' && (
+                        <p className="text-xs text-muted-foreground mb-2 italic">
+                          Stage information pending - continue following your treatment plan
                         </p>
                       )}
                       
