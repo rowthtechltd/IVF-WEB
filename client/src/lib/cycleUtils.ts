@@ -394,6 +394,45 @@ export function getMilestoneIdByName(
   return match.milestone_id;
 }
 
+// Get the first milestone for a cycle type (for new cycles with no completed milestones)
+function getFirstMilestoneForCycleType(cycleType: string): any | null {
+  // Normalize cycle type to match the data format
+  const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
+  let cycleTemplateId = normalizedCycleType;
+  
+  if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
+    cycleTemplateId = 'IVF';
+  } else if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
+    cycleTemplateId = 'FET';
+  } else if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
+    cycleTemplateId = 'EGG_FREEZ';
+  } else if (normalizedCycleType === 'IUI') {
+    cycleTemplateId = 'IUI';
+  }
+
+  // Find the first milestone for this cycle type
+  // Look for milestones that typically come first (like "Cycle day 1" or "Baseline blood test")
+  const firstMilestoneNames = [
+    'Cycle day 1',
+    'Baseline blood test', 
+    'Stimulation injections start',
+    'Monitoring blood test'
+  ];
+
+  for (const milestoneName of firstMilestoneNames) {
+    const milestone = milestonesData.find((m: any) => 
+      m.cycle_template_id === cycleTemplateId && 
+      m.milestone_name === milestoneName
+    );
+    if (milestone) {
+      return milestone;
+    }
+  }
+
+  // If no specific first milestone found, return the first milestone for this cycle type
+  return milestonesData.find((m: any) => m.cycle_template_id === cycleTemplateId) || null;
+}
+
 // SYNCHRONOUS deterministic stage detection - NO async, NO fallbacks, NO guessing
 export function getStageInfoWithJsonFallback(
   stageReferenceData: any[], // Unused - kept for compatibility
@@ -408,8 +447,30 @@ export function getStageInfoWithJsonFallback(
   // Get the latest active milestone
   const latestActiveMilestone = getLatestActiveMilestone(milestones);
 
+  // If no active milestone found (new cycle), use the first milestone for this cycle type
   if (!latestActiveMilestone) {
-    throw new Error('No active milestone found - stage detection requires completed or in-progress milestone');
+    console.log('[Stage Detection] No active milestone found - using first milestone for new cycle');
+    
+    // Get the first milestone for this cycle type
+    const firstMilestone = getFirstMilestoneForCycleType(activeCycle.type);
+    
+    if (!firstMilestone) {
+      throw new Error(`No milestones found for cycle type: ${activeCycle.type}`);
+    }
+
+    const stageInfo = getStageInfoByMilestoneId(firstMilestone.milestone_id);
+    
+    console.log('[Stage Detection] Using first milestone stage:', stageInfo.name);
+
+    return {
+      stage: {
+        name: stageInfo.name,
+        description: stageInfo.details,
+        details: stageInfo.details
+      },
+      source: 'first_milestone',
+      confidence: 'high'
+    };
   }
 
   // Get milestone ID by exact title match - SYNCHRONOUS
