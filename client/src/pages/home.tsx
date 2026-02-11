@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar as CalendarIcon, Lightbulb, Stethoscope, Activity, BookOpen, ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import type { Cycle } from "@shared/schema";
-import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, detectCurrentPhase, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getStageInfo, getStageInfoFromMilestones, type StageReferenceData } from "@/lib/cycleUtils";
+import { getMilestonesForCycle, getNextMilestone, calculateMilestoneDate, type CyclePhase, calculateCycleDay, getCycleTypeLabel, getEstimatedCycleLength, getMilestoneForDay, getLatestActiveMilestone, getMilestoneByType, getStageInfoFromData, getStageInfoFromMilestones, type StageReferenceData, getStageInfoWithJsonFallback, type StageDetectionResult } from "@/lib/cycleUtils";
 import { apiRequest } from "@/lib/queryClient";
 import { useEffect, useMemo, useState, useRef } from "react";
 import CycleCalendar from "@/components/cycle-calendar";
@@ -118,7 +118,7 @@ export default function Home() {
   const [nextMilestoneData, setNextMilestoneData] = useState<{ title: string, date: string } | null>(null);
   const [todaysInsights, setTodaysInsights] = useState<any>(null);
   const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
-  const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
+  const [currentPhase, setCurrentPhase] = useState<StageDetectionResult | null>(null);
   const [relevantArticles, setRelevantArticles] = useState<EducationArticleData[]>([]);
   const [selectedInsightDate, setSelectedInsightDate] = useState<Date>(new Date());
   const [insightsLoading, setInsightsLoading] = useState(false);
@@ -400,117 +400,22 @@ export default function Home() {
 
     const loadCurrentPhase = async () => {
       try {
-        // First, try to get the latest active milestone (in-progress or completed)
-        const latestActiveMilestone = getLatestActiveMilestone(milestones);
+        // Use the new JSON-based stage detection
+        const stageResult = await getStageInfoWithJsonFallback(
+          stageReferenceData,
+          activeCycle,
+          milestones,
+          calculateCycleDay(activeCycle.startDate)
+        );
 
-        let phase: CyclePhase;
-        let milestoneTemplate: any = null;
-        let stageInfo: { name: string; details: string } | null =
-          getStageInfoFromMilestones(stageReferenceData, activeCycle.type, milestones);
-
-        if (latestActiveMilestone) {
-          // Use milestone-based phase detection
-          // Get the milestone template to find which phase it belongs to
-          milestoneTemplate = await getMilestoneByType(
-            activeCycle.type,
-            latestActiveMilestone.type,
-            latestActiveMilestone.title
-          );
-
-          if (milestoneTemplate) {
-            // Find the phase that corresponds to this milestone
-            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-            const milestoneDay = milestoneTemplate.day || cycleDay;
-            
-            // Get stage info from CSV data (prioritize this over hardcoded phases)
-            if (!stageInfo) {
-              stageInfo = stageReferenceData.length
-                ? getStageInfoFromData(
-                    stageReferenceData,
-                    activeCycle.type,
-                    latestActiveMilestone.type,
-                    latestActiveMilestone.title,
-                    milestoneDay,
-                  )
-                : getStageInfo(
-                    activeCycle.type,
-                    latestActiveMilestone.type,
-                    latestActiveMilestone.title,
-                    milestoneDay,
-                  );
-            }
-            
-            // Fallback to detectCurrentPhase if no stage info found
-            phase = await detectCurrentPhase(activeCycle.type, milestoneDay, milestones);
-          } else {
-            // Fallback: use cycle day but with milestone context
-            const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-            
-            // Get stage info from CSV data
-            if (!stageInfo) {
-              stageInfo = stageReferenceData.length
-                ? getStageInfoFromData(
-                    stageReferenceData,
-                    activeCycle.type,
-                    latestActiveMilestone.type,
-                    latestActiveMilestone.title,
-                    cycleDay,
-                  )
-                : getStageInfo(
-                    activeCycle.type,
-                    latestActiveMilestone.type,
-                    latestActiveMilestone.title,
-                    cycleDay,
-                  );
-            }
-            
-            phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
-          }
-        } else {
-          // No active milestone, use cycle day
-          const cycleDay = Math.floor((new Date().getTime() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
-          
-          // Try to get milestone template for current day as fallback
-          const allMilestones = await getMilestonesForCycle(activeCycle.type);
-          milestoneTemplate = await getMilestoneForDay(activeCycle.type, cycleDay, allMilestones);
-
-          // Get stage details by cycle day from CSV
-          if (!stageInfo) {
-            if (milestoneTemplate) {
-              stageInfo = stageReferenceData.length
-                ? getStageInfoFromData(
-                    stageReferenceData,
-                    activeCycle.type,
-                    milestoneTemplate.name || '',
-                    milestoneTemplate.name || '',
-                    cycleDay,
-                  )
-                : getStageInfo(
-                    activeCycle.type,
-                    milestoneTemplate.name || '',
-                    milestoneTemplate.name || '',
-                    cycleDay,
-                  );
-            } else {
-              stageInfo = stageReferenceData.length
-                ? getStageInfoFromData(stageReferenceData, activeCycle.type, '', '', cycleDay)
-                : getStageInfo(activeCycle.type, '', '', cycleDay);
-            }
-          }
-          
-          phase = await detectCurrentPhase(activeCycle.type, cycleDay, milestones);
-        }
-
-        // Prioritize CSV stage name over hardcoded phase name
-        const resolvedPhase = stageInfo?.name
-          ? { ...phase, name: stageInfo.name, description: stageInfo.details || phase.description }
-          : phase;
-
-        if (isMounted) {
-          setCurrentPhase(resolvedPhase);
+        if (stageResult && isMounted) {
+          setCurrentPhase(stageResult);
         }
       } catch (error) {
         console.error('Error detecting current phase:', error);
+        if (isMounted) {
+          setCurrentPhase(null);
+        }
       }
     };
 
@@ -542,7 +447,7 @@ export default function Home() {
       try {
         if (activeCycle && currentPhase) {
           // Convert phase name to slug format (e.g., "Egg Collection" -> "egg-collection")
-          const phaseSlug = currentPhase.name.toLowerCase().replace(/\s+/g, '-');
+          const phaseSlug = currentPhase.stage.name.toLowerCase().replace(/\s+/g, '-');
           const articles = await getRelevantArticles(phaseSlug, activeCycle.type, 3);
           setRelevantArticles(articles);
         } else {
@@ -555,7 +460,7 @@ export default function Home() {
     };
 
     loadEducationalContent();
-  }, [activeCycle?.id, currentPhase?.name]);
+  }, [activeCycle?.id, currentPhase?.stage.name]);
 
   const { data: user, isLoading: isLoadingUser } = useQuery({
     queryKey: ["/api/auth/user"],
@@ -780,14 +685,43 @@ export default function Home() {
               {currentPhase && (
                 <div className="mb-4 p-3 bg-muted/50 rounded-lg border border-border" data-testid="phase-indicator">
                   <div className="flex items-center space-x-2 mb-1">
-                    <span className="text-lg" role="img" aria-label="phase-icon">{currentPhase.icon}</span>
-                    <h4 className={`font-semibold ${currentPhase.color}`} data-testid="phase-name">
-                      {currentPhase.name}
+                    <span className="text-lg" role="img" aria-label="phase-icon">🔄</span>
+                    <h4 className="font-semibold text-slate-600" data-testid="phase-name">
+                      {currentPhase.stage.name}
                     </h4>
+                    {/* Source indicator */}
+                    <div className="flex items-center space-x-1">
+                      {currentPhase.source === 'current_milestone' && (
+                        <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full" title="Based on current milestone">
+                          Current
+                        </span>
+                      )}
+                      {currentPhase.source === 'fallback_milestone' && (
+                        <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full" title={`Based on recent progress (${currentPhase.fallbackMilestone?.daysAgo} days ago)`}>
+                          Recent
+                        </span>
+                      )}
+                      {currentPhase.source === 'day_based' && (
+                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" title="Estimated based on cycle day">
+                          Estimated
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground" data-testid="phase-description">
-                    {currentPhase.description}
+                    {currentPhase.stage.description}
                   </p>
+                  {/* Additional context for fallback scenarios */}
+                  {currentPhase.source === 'fallback_milestone' && currentPhase.fallbackMilestone && (
+                    <p className="text-xs text-muted-foreground mt-1 italic">
+                      Based on recent progress from {currentPhase.fallbackMilestone.title}
+                    </p>
+                  )}
+                  {currentPhase.confidence === 'low' && (
+                    <p className="text-xs text-muted-foreground mt-1 italic">
+                      Stage information pending - continue following your treatment plan
+                    </p>
+                  )}
                 </div>
               )}
 

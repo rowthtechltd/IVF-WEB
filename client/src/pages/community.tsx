@@ -18,7 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLocation, Link } from "wouter";
 import React from "react";
 import type { ForumPost, ForumComment, User, Cycle } from "@shared/schema";
-import { detectCurrentPhase, type CyclePhase, calculateCycleDay } from "@/lib/cycleUtils";
+import { getStageInfoWithJsonFallback, type StageDetectionResult, type StageReferenceData, calculateCycleDay } from "@/lib/cycleUtils";
 import { getRelevantArticles, formatReadingTime, getCategoryIcon, formatCategory, type EducationArticleData } from "@/lib/educationUtils";
 import { Badge } from "@/components/ui/badge";
 
@@ -96,7 +96,7 @@ export default function Community() {
   });
   const milestones = rawMilestones ?? [];
 
-  const [currentPhase, setCurrentPhase] = useState<CyclePhase | null>(null);
+  const [currentPhase, setCurrentPhase] = useState<StageDetectionResult | null>(null);
   const [relevantArticles, setRelevantArticles] = useState<EducationArticleData[]>([]);
 
   const cycleDay = activeCycle ? calculateCycleDay(activeCycle.startDate) : 0;
@@ -110,12 +110,16 @@ export default function Community() {
     
     const loadCurrentPhase = async () => {
       try {
-        const phase = await detectCurrentPhase(
-          activeCycle.type,
-          Math.max(cycleDay, 1),
-          milestones
+        // Load stage reference data (empty array as fallback since we're using JSON data)
+        const stageReferenceData: StageReferenceData[] = [];
+        
+        const stageResult = await getStageInfoWithJsonFallback(
+          stageReferenceData,
+          activeCycle,
+          milestones,
+          Math.max(cycleDay, 1)
         );
-        setCurrentPhase(phase);
+        setCurrentPhase(stageResult);
       } catch (error) {
         console.error('Error detecting current phase:', error);
       }
@@ -130,7 +134,7 @@ export default function Community() {
       try {
         if (activeCycle && currentPhase) {
           // Convert phase name to slug format (e.g., "Egg Collection" -> "egg-collection")
-          const phaseSlug = currentPhase.name.toLowerCase().replace(/\s+/g, '-');
+          const phaseSlug = currentPhase.stage.name.toLowerCase().replace(/\s+/g, '-');
           const articles = await getRelevantArticles(phaseSlug, activeCycle.type, 3);
           setRelevantArticles(articles);
         } else {
@@ -142,7 +146,7 @@ export default function Community() {
     };
 
     loadEducationalContent();
-  }, [activeCycle?.id, currentPhase?.name]);
+  }, [activeCycle?.id, currentPhase?.stage.name]);
 
   const createPostMutation = useMutation({
     mutationFn: async (data: any) => {

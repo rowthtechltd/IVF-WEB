@@ -2138,7 +2138,7 @@ export class DatabaseStorage implements IStorage {
     }
     if (normalized.includes("frozen") && normalized.includes("transfer")) return "frozen-transfer";
     if (normalized.includes("transfer")) return "embryo-transfer";
-    if (normalized.includes("lining")) return "lining-prep";
+    if (normalized.includes("lining")) return "monitoring";
     if (normalized.includes("follicle")) return "monitoring";
     if (normalized.includes("fertilisation") || normalized.includes("fertilization")) return "fertilisation";
     if (normalized.includes("luteal")) return "luteal-phase";

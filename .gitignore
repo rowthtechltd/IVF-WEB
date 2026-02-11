@@ -10,3 +10,5 @@ vite.config.ts.*
 docs/*
 package-lock.json
 .local
+.vscode
+.kiro

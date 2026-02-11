@@ -1,5 +1,8 @@
 // Utility functions for working with fertility cycle data
 
+import stagesData from '@/data/stages.json';
+import milestonesData from '@/data/milestones.json';
+
 export interface Milestone {
   name: string;
   day: number;
@@ -59,17 +62,94 @@ async function loadCycleData(): Promise<CycleData> {
   }
 }
 
+// Define the expected order of milestones for each cycle type
+const MILESTONE_ORDER: Record<string, string[]> = {
+  'ivf': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Stimulation injections start',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Antagonist injections start',
+    'Trigger injection',
+    'Egg retrieval',
+    'Embryo transfer',
+    'Embryos frozen',
+    'Pregnancy blood test'
+  ],
+  'iui': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Trigger injection',
+    'Insemination (IUI)',
+    'Medication starts',
+    'Pregnancy blood test'
+  ],
+  'fet': [
+    'Cycle day 1',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Ovulation detected',
+    'Medication starts',
+    'Embryo transfer',
+    'Pregnancy blood test'
+  ],
+  'egg_freezing': [
+    'Cycle day 1',
+    'Baseline blood test',
+    'Stimulation injections start',
+    'Monitoring blood test',
+    'Monitoring ultrasound',
+    'Antagonist injections start',
+    'Trigger injection',
+    'Egg retrieval',
+    'Eggs frozen'
+  ]
+};
+
+// Sort milestones according to their expected order
+function sortMilestones(milestones: Milestone[], cycleType: string): Milestone[] {
+  const normalizedType = normalizeCycleType(cycleType);
+  const expectedOrder = MILESTONE_ORDER[normalizedType] || [];
+  
+  if (expectedOrder.length === 0) {
+    // If no predefined order, sort by day number
+    return milestones.sort((a, b) => a.day - b.day);
+  }
+
+  // Sort by the predefined order, then by day number for any not in the list
+  return milestones.sort((a, b) => {
+    const aIndex = expectedOrder.indexOf(a.name);
+    const bIndex = expectedOrder.indexOf(b.name);
+    
+    // If both are in the expected order, sort by their position
+    if (aIndex !== -1 && bIndex !== -1) {
+      return aIndex - bIndex;
+    }
+    
+    // If only one is in the expected order, prioritize it
+    if (aIndex !== -1) return -1;
+    if (bIndex !== -1) return 1;
+    
+    // If neither is in the expected order, sort by day number
+    return a.day - b.day;
+  });
+}
+
 // Get milestones for a specific cycle type
 export async function getMilestonesForCycle(cycleType: string): Promise<Milestone[]> {
   const data = await loadCycleData();
-  
+
   // Normalize cycle type (handle different formats)
   const normalizedType = normalizeCycleType(cycleType);
-  
+
   if (data[normalizedType]) {
-    return data[normalizedType].milestones;
+    // Sort milestones to ensure consistent ordering
+    return sortMilestones(data[normalizedType].milestones, cycleType);
   }
-  
+
   // Return empty array if cycle type not found
   return [];
 }
@@ -78,19 +158,19 @@ export async function getMilestonesForCycle(cycleType: string): Promise<Mileston
 export async function getCycleInfo(cycleType: string): Promise<CycleType | null> {
   const data = await loadCycleData();
   const normalizedType = normalizeCycleType(cycleType);
-  
+
   return data[normalizedType] || null;
 }
 
 // Get next upcoming milestone based on current day
 export async function getNextMilestone(cycleType: string, currentDay: number, completedMilestones: string[] = []): Promise<Milestone | null> {
   const milestones = await getMilestonesForCycle(cycleType);
-  
+
   // Find the next milestone that hasn't been completed and is either today or in the future
-  const nextMilestone = milestones.find(milestone => 
+  const nextMilestone = milestones.find(milestone =>
     milestone.day >= currentDay && !completedMilestones.includes(milestone.name)
   );
-  
+
   return nextMilestone || null;
 }
 
@@ -162,15 +242,15 @@ export function getEstimatedCycleLength(cycleType?: string): number {
 export function mapMilestoneType(milestoneName: string): string {
   const mapping: { [key: string]: string } = {
     'Stimulation Start': 'stimulation-start',
-    'Egg Collection': 'egg-collection', 
+    'Egg Collection': 'egg-collection',
     'Fresh Embryo Transfer': 'embryo-transfer',
     'Frozen Embryo Transfer': 'frozen-transfer',
     'Pregnancy Blood Test (BETA)': 'beta-test',
     'Pregnancy Test': 'beta-test',
     'Insemination': 'iui-procedure',
-    'Lining Scan': 'lining-prep'
+    'Lining Scan': 'monitoring'
   };
-  
+
   return mapping[milestoneName] || milestoneName.toLowerCase().replace(/\s+/g, '-');
 }
 
@@ -178,6 +258,25 @@ export function mapMilestoneType(milestoneName: string): string {
 export async function getMilestoneByName(cycleType: string, milestoneName: string): Promise<Milestone | null> {
   const milestones = await getMilestonesForCycle(cycleType);
   return milestones.find(m => m.name === milestoneName) || null;
+}
+
+// Get milestone by type - searches by type or title
+export async function getMilestoneByType(
+  cycleType: string,
+  milestoneType: string,
+  milestoneTitle?: string
+): Promise<Milestone | null> {
+  const milestones = await getMilestonesForCycle(cycleType);
+  
+  // First try to match by name
+  let milestone = milestones.find(m => m.name === milestoneType);
+  
+  // If not found and title provided, try to match by title
+  if (!milestone && milestoneTitle) {
+    milestone = milestones.find(m => m.name === milestoneTitle);
+  }
+  
+  return milestone || null;
 }
 
 // Phase detection types
@@ -201,18 +300,22 @@ interface UserMilestone {
 // Get the latest milestone that is 'in-progress' or 'completed'
 export function getLatestActiveMilestone(userMilestones: UserMilestone[]): UserMilestone | null {
   if (!userMilestones || userMilestones.length === 0) return null;
-  
+
   // Filter milestones that are in-progress or completed
-  const activeMilestones = userMilestones.filter(m => 
+  const activeMilestones = userMilestones.filter(m =>
     m.status === 'in-progress' || m.status === 'completed'
   );
-  
+
+  console.log('[getLatestActiveMilestone] Total milestones:', userMilestones.length);
+  console.log('[getLatestActiveMilestone] Active milestones:', activeMilestones.length);
+  console.log('[getLatestActiveMilestone] All statuses:', userMilestones.map(m => m.status));
+
   if (activeMilestones.length === 0) return null;
-  
+
   // Separate in-progress and completed milestones
   const inProgress = activeMilestones.filter(m => m.status === 'in-progress');
   const completed = activeMilestones.filter(m => m.status === 'completed');
-  
+
   // Prioritize in-progress milestones - if any exist, return the most recent one
   if (inProgress.length > 0) {
     const sortedInProgress = inProgress.sort((a, b) => {
@@ -222,7 +325,7 @@ export function getLatestActiveMilestone(userMilestones: UserMilestone[]): UserM
     });
     return sortedInProgress[0];
   }
-  
+
   // If no in-progress milestones, return the most recent completed one
   if (completed.length > 0) {
     const sortedCompleted = completed.sort((a, b) => {
@@ -232,55 +335,9 @@ export function getLatestActiveMilestone(userMilestones: UserMilestone[]): UserM
     });
     return sortedCompleted[0];
   }
-  
+
   return null;
 }
-
-// Milestone details mapping from Excel (Column G - milestone_details)
-interface MilestoneDetailsData {
-  milestone_id: string;
-  cycle_template_id: string;
-  milestone_name: string;
-  milestone_details: string;
-}
-
-const MILESTONE_DETAILS_DATA: MilestoneDetailsData[] = [
-  { milestone_id: "IVF_DAY1_PERIOD", cycle_template_id: "IVF", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
-  { milestone_id: "IVF_BASELINE_BLOODS", cycle_template_id: "IVF", milestone_name: "Baseline blood test", milestone_details: "Blood test to check baseline hormones to prepare for stims." },
-  { milestone_id: "IVF_STIMULATION_START", cycle_template_id: "IVF", milestone_name: "Stimulation injections start", milestone_details: "Start stimulation medication" },
-  { milestone_id: "IVF_MONITORING_BLOODS", cycle_template_id: "IVF", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels to track stim medication and rising estradiol and LH." },
-  { milestone_id: "IVF_MONITORING_SCAN", cycle_template_id: "IVF", milestone_name: "Monitoring ultrasound", milestone_details: "A transvaginal probe is used to measure follicle sizes, count developing eggs, and check endometrial thickness for optimal timing." },
-  { milestone_id: "IVF_ANTAGONIST_START", cycle_template_id: "IVF", milestone_name: "Antagonist injections start", milestone_details: "Antagonist injections are introduced to block premature LH surges, preventing early ovulation while follicles continue maturing." },
-  { milestone_id: "IVF_TRIGGER", cycle_template_id: "IVF", milestone_name: "Trigger injection", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
-  { milestone_id: "IVF_EGG_RETRIEVAL", cycle_template_id: "IVF", milestone_name: "Egg retrieval", milestone_details: "Egg retrieval uses a needle guided by ultrasound to aspirate mature eggs from ovarian follicles under light sedation." },
-  { milestone_id: "IVF_EMBRYO_TRANSFER", cycle_template_id: "IVF", milestone_name: "Embryo transfer", milestone_details: "Embryo is placed into your uterus." },
-  { milestone_id: "IVF_EMBRYO_FREEZE", cycle_template_id: "IVF", milestone_name: "Embryos frozen", milestone_details: "Embryos are frozen using vitrification (flash-freezing with cryoprotectants) preserving them for future transfer." },
-  { milestone_id: "IVF_PREGNANCY_TEST", cycle_template_id: "IVF", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },
-  { milestone_id: "IUI_DAY1_PERIOD", cycle_template_id: "IUI", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
-  { milestone_id: "IUI_BASELINE_BLOODS", cycle_template_id: "IUI", milestone_name: "Baseline blood test", milestone_details: "Blood checks hormone levels for timed insemination." },
-  { milestone_id: "IUI_MONITORING_BLOODS", cycle_template_id: "IUI", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels." },
-  { milestone_id: "IUI_MONITORING_SCAN", cycle_template_id: "IUI", milestone_name: "Monitoring ultrasound", milestone_details: "Ultrasound checks lining and follicle growth." },
-  { milestone_id: "IUI_TRIGGER", cycle_template_id: "IUI", milestone_name: "Trigger injection", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
-  { milestone_id: "IUI_INSEMINATION", cycle_template_id: "IUI", milestone_name: "Insemination (IUI)", milestone_details: "Prepared sperm is placed into uterus to meet egg." },
-  { milestone_id: "IUI_PROGESTERONE_START", cycle_template_id: "IUI", milestone_name: "Medication starts", milestone_details: "Progesterone supports the uterine lining." },
-  { milestone_id: "IUI_PREGNANCY_TEST", cycle_template_id: "IUI", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },
-  { milestone_id: "FET_DAY1_PERIOD", cycle_template_id: "FET", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
-  { milestone_id: "FET_MONITORING_BLOODS", cycle_template_id: "FET", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels." },
-  { milestone_id: "FET_MONITORING_SCAN", cycle_template_id: "FET", milestone_name: "Monitoring ultrasound", milestone_details: "Ultrasound checks lining and follicle growth." },
-  { milestone_id: "FET_LH_OV", cycle_template_id: "FET", milestone_name: "Ovulation detected", milestone_details: "Ovulation is detected and egg is released or triggered." },
-  { milestone_id: "FET_TRIGGER", cycle_template_id: "FET", milestone_name: "Medication starts", milestone_details: "Progesterone supports the uterine lining." },
-  { milestone_id: "FET_TRANSFER", cycle_template_id: "FET", milestone_name: "Embryo transfer", milestone_details: "Thawed embryo is placed into your uterus." },
-  { milestone_id: "FET_PREGNANCY_TEST", cycle_template_id: "FET", milestone_name: "Pregnancy blood test", milestone_details: "Checks hCG levels to see if the embryo implanted successfully." },
-  { milestone_id: "EGG_FREEZ_DAY1_PERIOD", cycle_template_id: "EGG_FREEZ", milestone_name: "Cycle day 1", milestone_details: "Day 1 period marks the start of a new cycle." },
-  { milestone_id: "EGG_FREEZ_BASELINE_BLOODS", cycle_template_id: "EGG_FREEZ", milestone_name: "Baseline blood test", milestone_details: "Blood test to check baseline hormones to prepare for stims." },
-  { milestone_id: "EGG_FREEZ_STIMULATION_START", cycle_template_id: "EGG_FREEZ", milestone_name: "Stimulation injections start", milestone_details: "Start stimulation medication" },
-  { milestone_id: "EGG_FREEZ_MONITORING_BLOODS", cycle_template_id: "EGG_FREEZ", milestone_name: "Monitoring blood test", milestone_details: "Blood test checks hormone levels." },
-  { milestone_id: "EGG_FREEZ_MONITORING_SCAN", cycle_template_id: "EGG_FREEZ", milestone_name: "Monitoring ultrasound", milestone_details: "A transvaginal probe is used to measure follicle sizes, count developing eggs, and check endometrial thickness for optimal timing." },
-  { milestone_id: "EGG_FREEZ_ANTAGONIST_START", cycle_template_id: "EGG_FREEZ", milestone_name: "Antagonist injections start", milestone_details: "Antagonist injections are introduced to block premature LH surges, preventing early ovulation while follicles continue maturing." },
-  { milestone_id: "EGG_FREEZ_TRIGGER", cycle_template_id: "EGG_FREEZ", milestone_name: "Trigger injection", milestone_details: "Trigger injection ensures ovulation occurs at the right time." },
-  { milestone_id: "EGG_FREEZ_RETRIEVAL", cycle_template_id: "EGG_FREEZ", milestone_name: "Egg retrieval", milestone_details: "Egg retrieval uses a needle guided by ultrasound to aspirate mature eggs from ovarian follicles under light sedation." },
-  { milestone_id: "EGG_FREEZ_EGG_FREEZE", cycle_template_id: "EGG_FREEZ", milestone_name: "Eggs frozen", milestone_details: "Eggs are safely frozen using vitrification (flash-freezing with cryoprotectants) preserving them for future use." },
-];
 
 // Get milestone summary/details by milestone ID, type, or title
 export function getMilestoneSummary(
@@ -290,7 +347,7 @@ export function getMilestoneSummary(
   milestoneId?: string
 ): string | null {
   const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
-  
+
   // Map cycle type
   let cycleTemplateId = normalizedCycleType;
   if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
@@ -303,120 +360,46 @@ export function getMilestoneSummary(
     cycleTemplateId = 'IUI';
   }
 
-  if (milestoneType) {
-    const normalize = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '').trim();
-    const normalizedType = normalize(milestoneType);
-    if (['medicationstart', 'medicationstarts'].includes(normalizedType)) {
-      if (cycleTemplateId === 'IVF' || cycleTemplateId === 'EGG_FREEZ') {
-        return "Start stimulation medication";
-      }
-      return "Progesterone supports the uterine lining.";
-    }
-    if (['ovulationdetected'].includes(normalizedType)) {
-      return "Ovulation is detected and egg is released or triggered.";
-    }
-    if (['triggerinjection', 'triggershot'].includes(normalizedType)) {
-      return "Trigger injection ensures ovulation occurs at the right time.";
-    }
-    if (['inseminationiui', 'iuiinsemination'].includes(normalizedType)) {
-      return "Prepared sperm is placed into uterus to meet egg.";
-    }
-    if (['eggsfrozen', 'eggfrozen'].includes(normalizedType)) {
-      return "Eggs are safely frozen using vitrification (flash-freezing with cryoprotectants) preserving them for future use.";
-    }
-  }
-  
   // Try to find by milestone ID first (most reliable)
   if (milestoneId) {
     const normalizedId = milestoneId.toUpperCase().replace(/-/g, '_');
-    const match = MILESTONE_DETAILS_DATA.find(
-      m => m.milestone_id === normalizedId && m.cycle_template_id === cycleTemplateId
+    const match = milestonesData.find(
+      (m: any) => m.milestone_id === normalizedId && m.cycle_template_id === cycleTemplateId
     );
     if (match) return match.milestone_details;
   }
-  
+
   // Try to find by milestone name/title
   if (milestoneTitle) {
     const normalize = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '').trim();
     const normalizedTitle = normalize(milestoneTitle);
-    
-    const match = MILESTONE_DETAILS_DATA.find(m => {
+
+    const match = milestonesData.find((m: any) => {
       if (m.cycle_template_id !== cycleTemplateId) return false;
       const normalizedName = normalize(m.milestone_name);
-      return normalizedName === normalizedTitle || 
-             normalizedName.includes(normalizedTitle) ||
-             normalizedTitle.includes(normalizedName);
+      return normalizedName === normalizedTitle ||
+        normalizedName.includes(normalizedTitle) ||
+        normalizedTitle.includes(normalizedName);
     });
     if (match) return match.milestone_details;
   }
-  
-  // Try to find by milestone type
-  if (milestoneType) {
-    const normalize = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '').trim();
-    const normalizedType = normalize(milestoneType);
-    
-    // Map common milestone types to milestone IDs
-    const typeToIdMap: { [key: string]: string[] } = {
-      'cyclestart': [`${cycleTemplateId}_DAY1_PERIOD`],
-      'cycle-start': [`${cycleTemplateId}_DAY1_PERIOD`],
-      'menstrualcyclestart': [`${cycleTemplateId}_DAY1_PERIOD`],
-      'baselinebloods': [`${cycleTemplateId}_BASELINE_BLOODS`],
-      'baseline-blood-test': [`${cycleTemplateId}_BASELINE_BLOODS`],
-      'stimulationstart': [`${cycleTemplateId}_STIMULATION_START`],
-      'stimulation-start': [`${cycleTemplateId}_STIMULATION_START`],
-      'monitoringbloods': [`${cycleTemplateId}_MONITORING_BLOODS`],
-      'monitoring-blood-test': [`${cycleTemplateId}_MONITORING_BLOODS`],
-      'monitoringscan': [`${cycleTemplateId}_MONITORING_SCAN`],
-      'monitoring-ultrasound': [`${cycleTemplateId}_MONITORING_SCAN`],
-      'antagoniststart': [`${cycleTemplateId}_ANTAGONIST_START`],
-      'antagonist-start': [`${cycleTemplateId}_ANTAGONIST_START`],
-      'trigger': [`${cycleTemplateId}_TRIGGER`],
-      'triggershot': [`${cycleTemplateId}_TRIGGER`],
-      'trigger-shot': [`${cycleTemplateId}_TRIGGER`],
-      'eggretrieval': [`${cycleTemplateId}_EGG_RETRIEVAL`, `${cycleTemplateId}_RETRIEVAL`],
-      'egg-collection': [`${cycleTemplateId}_EGG_RETRIEVAL`, `${cycleTemplateId}_RETRIEVAL`],
-      'embryotransfer': [`${cycleTemplateId}_EMBRYO_TRANSFER`, `${cycleTemplateId}_TRANSFER`],
-      'embryo-transfer': [`${cycleTemplateId}_EMBRYO_TRANSFER`, `${cycleTemplateId}_TRANSFER`],
-      'embryofreeze': [`${cycleTemplateId}_EMBRYO_FREEZE`],
-      'embryo-freeze': [`${cycleTemplateId}_EMBRYO_FREEZE`],
-      'pregnancytest': [`${cycleTemplateId}_PREGNANCY_TEST`],
-      'pregnancy-blood-test': [`${cycleTemplateId}_PREGNANCY_TEST`],
-      'betatest': [`${cycleTemplateId}_PREGNANCY_TEST`],
-      'beta-test': [`${cycleTemplateId}_PREGNANCY_TEST`],
-      'insemination': [`${cycleTemplateId}_INSEMINATION`],
-      'iui': [`${cycleTemplateId}_INSEMINATION`],
-      'progesteronestart': [`${cycleTemplateId}_PROGESTERONE_START`],
-      'progesterone-start': [`${cycleTemplateId}_PROGESTERONE_START`],
-      'ovulation': [`${cycleTemplateId}_LH_OV`],
-      'eggfreeze': [`${cycleTemplateId}_EGG_FREEZE`],
-      'egg-freeze': [`${cycleTemplateId}_EGG_FREEZE`],
-    };
-    
-    const possibleIds = typeToIdMap[normalizedType] || [];
-    for (const id of possibleIds) {
-      const match = MILESTONE_DETAILS_DATA.find(
-        m => m.milestone_id === id && m.cycle_template_id === cycleTemplateId
-      );
-      if (match) return match.milestone_details;
-    }
-  }
-  
+
   return null;
 }
 
-// Stage data mapping from Excel
-interface StageData {
-  stage_id: string;
-  cycle_template_id: string;
-  stage_name: string;
-  start_milestone_id: string;
-  expected_date: number;
-  end_milestone_id: string;
-  expected_date2: number;
-  ui_priority: number;
+// Stage detection types
+interface StageInfo {
+  name: string;
   details: string;
 }
 
+export interface StageDetectionResult {
+  stage: StageInfo;
+  source: string;
+  confidence: string;
+}
+
+// Legacy types for compatibility
 export interface StageReferenceData {
   stageId: string;
   cycleTemplateId: string;
@@ -429,187 +412,42 @@ export interface StageReferenceData {
   details: string;
 }
 
-const STAGE_DATA: StageData[] = [
-  { stage_id: "EGG_FREEZ_FOLLICULAR", cycle_template_id: "EGG_FREEZ", stage_name: "Follicular Phase", start_milestone_id: "EGG_FREEZ_DAY1_PERIOD", expected_date: 1, end_milestone_id: "EGG_FREEZ_BASELINE_BLOODS", expected_date2: 2, ui_priority: 1, details: "Period starts new cycle\nHormones drop, lining sheds\nFatigue, cramps, bloating common" },
-  { stage_id: "EGG_FREEZ_STIMULATION", cycle_template_id: "EGG_FREEZ", stage_name: "Stimulation Phase", start_milestone_id: "EGG_FREEZ_STIMULATION_START", expected_date: 3, end_milestone_id: "EGG_FREEZ_MONITORING_SCAN", expected_date2: 5, ui_priority: 2, details: "FSH/LH injections stimulate follicles\nBloating, tenderness, fatigue possible\nMonitor scans, track symptoms" },
-  { stage_id: "EGG_FREEZ_ANTAGONIST", cycle_template_id: "EGG_FREEZ", stage_name: "Antagonist Phase", start_milestone_id: "EGG_FREEZ_ANTAGONIST_START", expected_date: 6, end_milestone_id: "EGG_FREEZ_TRIGGER", expected_date2: 7, ui_priority: 3, details: "Follicles grow, LH suppressed\nBloating, tenderness, mood swings\nFollow injection schedule" },
-  { stage_id: "EGG_FREEZ_RETRIEVAL", cycle_template_id: "EGG_FREEZ", stage_name: "Retrieval Phase", start_milestone_id: "EGG_FREEZ_RETRIEVAL", expected_date: 8, end_milestone_id: "EGG_FREEZ_EGG_FREEZE", expected_date2: 9, ui_priority: 4, details: "Eggs retrieved and progesterone rises\nGroggy, bloating, cramps, nausea\nRest, hydrate, and avoid heavy lifting" },
-  { stage_id: "FET_FOLLICULAR", cycle_template_id: "FET", stage_name: "Follicular Phase", start_milestone_id: "FET_DAY1_PERIOD", expected_date: 1, end_milestone_id: "FET_MONITORING_SCAN", expected_date2: 3, ui_priority: 1, details: "Period starts new cycle\nHormones drop, lining sheds\nFatigue, cramps, bloating common" },
-  { stage_id: "FET_OVULATION", cycle_template_id: "FET", stage_name: "Ovulation Phase", start_milestone_id: "FET_LH_OV", expected_date: 4, end_milestone_id: "FET_TRIGGER", expected_date2: 5, ui_priority: 2, details: "LH rises and egg release triggered\nMild twinges, spotting, bloating\nEat antioxidant-rich foods" },
-  { stage_id: "FET_LUTEAL", cycle_template_id: "FET", stage_name: "Luteal Phase", start_milestone_id: "FET_PROGESTERONE_START", expected_date: 6, end_milestone_id: "FET_TRANSFER", expected_date2: 7, ui_priority: 3, details: "Progesterone rises, supports lining\nFatigue, bloating, breast tenderness\nGentle exercise, magnesium-rich foods" },
-  { stage_id: "FET_WAIT", cycle_template_id: "FET", stage_name: "Two-Week Wait", start_milestone_id: "FET_TRANSFER", expected_date: 7, end_milestone_id: "FET_PREGNANCY_TEST", expected_date2: 8, ui_priority: 4, details: "Bloating, cramps, fatigue common\nGentle walks, rest, hydrate and avoid heavy lifting" },
-  { stage_id: "IUI_FOLLICULAR", cycle_template_id: "IUI", stage_name: "Follicular Phase", start_milestone_id: "IUI_DAY1_PERIOD", expected_date: 1, end_milestone_id: "IUI_MONITORING_SCAN", expected_date2: 4, ui_priority: 1, details: "Period starts new cycle\nHormones drop, lining sheds\nFatigue, cramps, bloating common" },
-  { stage_id: "IUI_OVULATION", cycle_template_id: "IUI", stage_name: "Ovulation Phase", start_milestone_id: "IUI_TRIGGER", expected_date: 5, end_milestone_id: "IUI_INSEMINATION", expected_date2: 6, ui_priority: 2, details: "LH rises and egg release triggered\nMild twinges, spotting, bloating\nEat antioxidant-rich foods" },
-  { stage_id: "IUI_LUTEAL", cycle_template_id: "IUI", stage_name: "Luteal Phase", start_milestone_id: "IUI_PROGESTERONE_START", expected_date: 7, end_milestone_id: "IUI_PREGNANCY_TEST", expected_date2: 8, ui_priority: 3, details: "Progesterone rises, supports lining\nFatigue, bloating, breast tenderness\nGentle exercise, magnesium-rich foods" },
-  { stage_id: "IUI_WAIT", cycle_template_id: "IUI", stage_name: "Two-Week Wait", start_milestone_id: "IUI_INSEMINATION", expected_date: 6, end_milestone_id: "IUI_PREGNANCY_TEST", expected_date2: 8, ui_priority: 4, details: "Bloating, cramps, fatigue common\nGentle walks, rest, hydrate\nMagnesium-rich foods, avoid heavy lifting" },
-  { stage_id: "IVF_STIMULATION", cycle_template_id: "IVF", stage_name: "Stimulation Phase", start_milestone_id: "IVF_STIMULATION_START", expected_date: 3, end_milestone_id: "IVF_MONITORING_SCAN", expected_date2: 5, ui_priority: 1, details: "FSH/LH injections stimulate follicles\nBloating, tenderness, fatigue possible\nMonitor scans, track symptoms" },
-  { stage_id: "IVF_ANTAGONIST", cycle_template_id: "IVF", stage_name: "Antagonist Phase", start_milestone_id: "IVF_ANTAGONIST_START", expected_date: 6, end_milestone_id: "IVF_TRIGGER", expected_date2: 7, ui_priority: 2, details: "Follicles grow, LH suppressed\nBloating, tenderness, mood swings\nFollow injection schedule" },
-  { stage_id: "IVF_RETRIEVAL", cycle_template_id: "IVF", stage_name: "Retrieval Phase", start_milestone_id: "IVF_EGG_RETRIEVAL", expected_date: 8, end_milestone_id: "IVF_EMBRYO_TRANSFER", expected_date2: 9, ui_priority: 3, details: "Eggs retrieved and progesterone rises\nGroggy, bloating, cramps, nausea\nRest, hydrate, and avoid heavy lifting" },
-  { stage_id: "IVF_TRANSFER", cycle_template_id: "IVF", stage_name: "Transfer Phase", start_milestone_id: "IVF_EMBRYO_TRANSFER", expected_date: 9, end_milestone_id: "IVF_PREGNANCY_TEST", expected_date2: 11, ui_priority: 4, details: "Prioritise gentle movement and reduce stress\nMagnesium-rich foods, stay hydrated" },
-];
+// Optimized stage lookup using Map for O(1) performance
+const stageMap = new Map(
+  stagesData.map((s: any) => [s.milestone_id, s])
+);
 
-const MILESTONE_ID_MAPPINGS: { [key: string]: string[] } = {
-  // IVF milestones
-  'stimulationstart': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-  'stimulation': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-  'monitoring': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-  'monitoringscan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-  'scan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-  'antagonist': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-  'antagoniststart': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-  'trigger': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-  'triggershot': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-  'eggcollection': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-  'eggretrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-  'retrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-  'embryotransfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-  'transfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-  'frozentransfer': ['FET_TRANSFER'],
-  'pregnancytest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-  'betatest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-  'pregnancybloodtest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-  // FET milestones
-  'day1': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-  'period': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-  'menstrualcyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-  'cyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-  'menstrual': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-  'lh': ['FET_LH_OV'],
-  'ovulation': ['FET_LH_OV', 'IUI_TRIGGER'],
-  'progesterone': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-  'progesteronestart': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-  'luteal': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-  // IUI milestones
-  'insemination': ['IUI_INSEMINATION'],
-  'iui': ['IUI_INSEMINATION'],
-  'iuiinsemination': ['IUI_INSEMINATION'],
-  // Egg freezing
-  'baseline': ['EGG_FREEZ_BASELINE_BLOODS'],
-  'baselinebloods': ['EGG_FREEZ_BASELINE_BLOODS'],
-  'eggfreeze': ['EGG_FREEZ_EGG_FREEZE'],
-  'eggfreezing': ['EGG_FREEZ_EGG_FREEZE'],
-};
+// Optimized milestone lookup using Map for O(1) performance  
+const milestoneMap = new Map(
+  milestonesData.map((m: any) => [
+    `${m.cycle_template_id}:${m.milestone_name.toLowerCase().replace(/[-\s_]/g, '').trim()}`, 
+    m
+  ])
+);
 
-// Map milestone type/title to milestone ID for stage lookup
-function mapMilestoneToStageId(milestoneType: string, milestoneTitle: string, cycleType: string): string | null {
-  const normalizedType = milestoneType.toLowerCase().replace(/[-\s_]/g, '_');
-  const normalizedTitle = milestoneTitle.toLowerCase().replace(/[-\s_]/g, '_');
-  const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
+// SYNCHRONOUS stage info lookup by milestone ID - O(1) performance
+export function getStageInfoByMilestoneId(milestoneId: string): StageInfo | null {
+  const stageEntry = stageMap.get(milestoneId);
   
-  // Map cycle type
-  let cycleTemplateId = normalizedCycleType;
-  if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
-    cycleTemplateId = 'IVF';
-  } else if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
-    cycleTemplateId = 'FET';
-  } else if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
-    cycleTemplateId = 'EGG_FREEZ';
-  } else if (normalizedCycleType === 'IUI') {
-    cycleTemplateId = 'IUI';
+  if (!stageEntry) {
+    throw new Error(`No stage found for milestone ID: ${milestoneId}`);
   }
-  
-  // Create mapping from common milestone names to stage milestone IDs
-  const milestoneMappings: { [key: string]: string[] } = {
-    // IVF milestones
-    'stimulationstart': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-    'stimulation': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-    'monitoring': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'monitoringscan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'scan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'antagonist': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-    'antagoniststart': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-    'trigger': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-    'triggershot': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-    'eggcollection': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'eggretrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'retrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'embryotransfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-    'transfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-    'frozentransfer': ['FET_TRANSFER'],
-    'pregnancytest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    'betatest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    'pregnancybloodtest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    // FET milestones
-    'day1': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-    'period': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'menstrualcyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'cyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-    'menstrual': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'lh': ['FET_LH_OV'],
-    'ovulation': ['FET_LH_OV', 'IUI_TRIGGER'],
-    'progesterone': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    'progesteronestart': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    'luteal': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    // IUI milestones
-    'insemination': ['IUI_INSEMINATION'],
-    'iui': ['IUI_INSEMINATION'],
-    'iuiinsemination': ['IUI_INSEMINATION'],
-    // Egg freezing
-    'baseline': ['EGG_FREEZ_BASELINE_BLOODS'],
-    'baselinebloods': ['EGG_FREEZ_BASELINE_BLOODS'],
-    'eggfreeze': ['EGG_FREEZ_EGG_FREEZE'],
-    'eggfreezing': ['EGG_FREEZ_EGG_FREEZE'],
+
+  return {
+    name: stageEntry.stage_name,
+    details: stageEntry.stage_details
   };
-  
-  const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-
-  const findStageId = (searchKey: string): string | null => {
-    if (!searchKey) return null;
-    const possibleIds = milestoneMappings[searchKey] || [];
-
-    const filteredIds = possibleIds.filter(id => {
-      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
-      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
-      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
-      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
-      return false;
-    });
-
-    for (const stage of STAGE_DATA) {
-      if (stage.cycle_template_id !== cycleTemplateId) continue;
-      if (filteredIds.includes(stage.start_milestone_id)) {
-        return stage.stage_id;
-      }
-    }
-
-    for (const stage of STAGE_DATA) {
-      if (stage.cycle_template_id !== cycleTemplateId) continue;
-      if (filteredIds.includes(stage.end_milestone_id)) {
-        return stage.stage_id;
-      }
-    }
-
-    const normalizeId = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-    for (const stage of STAGE_DATA) {
-      if (stage.cycle_template_id !== cycleTemplateId) continue;
-      const startIdNormalized = normalizeId(stage.start_milestone_id);
-      const endIdNormalized = normalizeId(stage.end_milestone_id);
-      if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
-          searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
-        return stage.stage_id;
-      }
-    }
-
-    return null;
-  };
-
-  const stageIdFromType = findStageId(normalizeKey(normalizedType));
-  if (stageIdFromType) return stageIdFromType;
-
-  return findStageId(normalizeKey(normalizedTitle));
 }
 
-function mapMilestoneToStageIdFromData(
-  stageData: StageReferenceData[],
-  milestoneType: string,
-  milestoneTitle: string,
-  cycleType: string
+// SYNCHRONOUS milestone ID lookup by name - O(1) performance
+export function getMilestoneIdByName(
+  cycleType: string,
+  milestoneTitle: string
 ): string | null {
-  const normalizedType = milestoneType.toLowerCase().replace(/[-\s_]/g, '_');
-  const normalizedTitle = milestoneTitle.toLowerCase().replace(/[-\s_]/g, '_');
+  // Normalize cycle type to match the data format
   const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
-
   let cycleTemplateId = normalizedCycleType;
+  
   if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
     cycleTemplateId = 'IVF';
   } else if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
@@ -620,918 +458,129 @@ function mapMilestoneToStageIdFromData(
     cycleTemplateId = 'IUI';
   }
 
-  const milestoneMappings: { [key: string]: string[] } = {
-    'stimulationstart': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-    'stimulation': ['IVF_STIMULATION_START', 'EGG_FREEZ_STIMULATION_START'],
-    'monitoring': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'monitoringscan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'scan': ['IVF_MONITORING_SCAN', 'EGG_FREEZ_MONITORING_SCAN', 'FET_MONITORING_SCAN', 'IUI_MONITORING_SCAN'],
-    'antagonist': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-    'antagoniststart': ['IVF_ANTAGONIST_START', 'EGG_FREEZ_ANTAGONIST_START'],
-    'trigger': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-    'triggershot': ['IVF_TRIGGER', 'EGG_FREEZ_TRIGGER', 'FET_TRIGGER', 'IUI_TRIGGER'],
-    'eggcollection': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'eggretrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'retrieval': ['IVF_EGG_RETRIEVAL', 'EGG_FREEZ_RETRIEVAL'],
-    'embryotransfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-    'transfer': ['IVF_EMBRYO_TRANSFER', 'FET_TRANSFER'],
-    'frozentransfer': ['FET_TRANSFER'],
-    'pregnancytest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    'betatest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    'pregnancybloodtest': ['IVF_PREGNANCY_TEST', 'FET_PREGNANCY_TEST', 'IUI_PREGNANCY_TEST'],
-    'day1': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-    'period': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'menstrualcyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'cyclestart': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD', 'IVF_STIMULATION_START'],
-    'menstrual': ['FET_DAY1_PERIOD', 'IUI_DAY1_PERIOD', 'EGG_FREEZ_DAY1_PERIOD'],
-    'lh': ['FET_LH_OV'],
-    'ovulation': ['FET_LH_OV', 'IUI_TRIGGER'],
-    'progesterone': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    'progesteronestart': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    'luteal': ['FET_PROGESTERONE_START', 'IUI_PROGESTERONE_START'],
-    'insemination': ['IUI_INSEMINATION'],
-    'iui': ['IUI_INSEMINATION'],
-    'iuiinsemination': ['IUI_INSEMINATION'],
-    'baseline': ['EGG_FREEZ_BASELINE_BLOODS'],
-    'baselinebloods': ['EGG_FREEZ_BASELINE_BLOODS'],
-    'eggfreeze': ['EGG_FREEZ_EGG_FREEZE'],
-    'eggfreezing': ['EGG_FREEZ_EGG_FREEZE'],
-  };
+  const normalize = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '').trim();
+  const normalizedTitle = normalize(milestoneTitle);
+  const lookupKey = `${cycleTemplateId}:${normalizedTitle}`;
+  console.log(normalize,"==============lookupKey")
+  const match = milestoneMap.get(lookupKey);
+  
+  if (!match) {
+    throw new Error(`No milestone ID found for title: ${milestoneTitle} in cycle: ${cycleType}`);
+  }
 
-  const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-
-  const findStageId = (searchKey: string): string | null => {
-    if (!searchKey) return null;
-    const possibleIds = milestoneMappings[searchKey] || [];
-
-    const filteredIds = possibleIds.filter(id => {
-      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
-      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
-      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
-      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
-      return false;
-    });
-
-    for (const stage of stageData) {
-      if (stage.cycleTemplateId !== cycleTemplateId) continue;
-      if (filteredIds.includes(stage.startMilestoneId)) {
-        return stage.stageId;
-      }
-    }
-
-    for (const stage of stageData) {
-      if (stage.cycleTemplateId !== cycleTemplateId) continue;
-      if (filteredIds.includes(stage.endMilestoneId)) {
-        return stage.stageId;
-      }
-    }
-
-    const normalizeId = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-    for (const stage of stageData) {
-      if (stage.cycleTemplateId !== cycleTemplateId) continue;
-      const startIdNormalized = normalizeId(stage.startMilestoneId);
-      const endIdNormalized = normalizeId(stage.endMilestoneId);
-      if (startIdNormalized.includes(searchKey) || endIdNormalized.includes(searchKey) ||
-          searchKey.includes(startIdNormalized) || searchKey.includes(endIdNormalized)) {
-        return stage.stageId;
-      }
-    }
-
-    return null;
-  };
-
-  const stageIdFromType = findStageId(normalizeKey(normalizedType));
-  if (stageIdFromType) return stageIdFromType;
-
-  return findStageId(normalizeKey(normalizedTitle));
+  return match.milestone_id;
 }
 
-function resolveCycleTemplateId(cycleType: string): string {
+// Get the first milestone for a cycle type (for new cycles with no completed milestones)
+function getFirstMilestoneForCycleType(cycleType: string): any | null {
+  // Normalize cycle type to match the data format
   const normalizedCycleType = cycleType.toUpperCase().replace(/-/g, '_');
+  let cycleTemplateId = normalizedCycleType;
+  
   if (normalizedCycleType === 'IVF_FRESH' || normalizedCycleType === 'IVF') {
-    return 'IVF';
-  }
-  if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
-    return 'FET';
-  }
-  if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
-    return 'EGG_FREEZ';
-  }
-  if (normalizedCycleType === 'IUI') {
-    return 'IUI';
-  }
-  return normalizedCycleType;
-}
-
-function mapMilestoneToTemplateId(
-  milestoneType: string,
-  milestoneTitle: string,
-  cycleType: string
-): string | null {
-  const cycleTemplateId = resolveCycleTemplateId(cycleType);
-  const normalizeKey = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '');
-
-  const findMilestoneId = (searchKey: string): string | null => {
-    if (!searchKey) return null;
-    const possibleIds = MILESTONE_ID_MAPPINGS[searchKey] || [];
-    const filteredIds = possibleIds.filter(id => {
-      if (cycleTemplateId === 'IVF' && id.startsWith('IVF_')) return true;
-      if (cycleTemplateId === 'FET' && id.startsWith('FET_')) return true;
-      if (cycleTemplateId === 'IUI' && id.startsWith('IUI_')) return true;
-      if (cycleTemplateId === 'EGG_FREEZ' && id.startsWith('EGG_FREEZ_')) return true;
-      return false;
-    });
-    return filteredIds[0] || null;
-  };
-
-  return (
-    findMilestoneId(normalizeKey(milestoneType)) ||
-    findMilestoneId(normalizeKey(milestoneTitle))
-  );
-}
-
-function toDayKey(value?: string | Date): number | null {
-  if (!value) return null;
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) return null;
-    return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / MS_IN_DAY;
+    cycleTemplateId = 'IVF';
+  } else if (normalizedCycleType === 'IVF_FROZEN' || normalizedCycleType === 'FET') {
+    cycleTemplateId = 'FET';
+  } else if (normalizedCycleType === 'EGG_FREEZING' || normalizedCycleType === 'EGG_FREEZ') {
+    cycleTemplateId = 'EGG_FREEZ';
+  } else if (normalizedCycleType === 'IUI') {
+    cycleTemplateId = 'IUI';
   }
 
-  const stringValue = String(value);
-  const match = stringValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) {
-    const year = Number(match[1]);
-    const month = Number(match[2]) - 1;
-    const day = Number(match[3]);
-    return Date.UTC(year, month, day) / MS_IN_DAY;
-  }
+  // Find the first milestone for this cycle type
+  // Look for milestones that typically come first (like "Cycle day 1" or "Baseline blood test")
+  const firstMilestoneNames = [
+    'Cycle day 1',
+    'Baseline blood test', 
+    'Stimulation injections start',
+    'Monitoring blood test'
+  ];
 
-  const parsed = new Date(stringValue);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) / MS_IN_DAY;
-}
-
-// Get stage details for a milestone
-export function getStageDetails(cycleType: string, milestoneType: string, milestoneTitle: string, cycleDay?: number): string | null {
-  const stageInfo = getStageInfo(cycleType, milestoneType, milestoneTitle, cycleDay);
-  return stageInfo?.details ?? null;
-}
-
-export function getStageInfo(
-  cycleType: string,
-  milestoneType: string,
-  milestoneTitle: string,
-  cycleDay?: number
-): { name: string; details: string } | null {
-  return getStageInfoFromData(
-    STAGE_DATA.map((stage) => ({
-      stageId: stage.stage_id,
-      cycleTemplateId: stage.cycle_template_id,
-      stageName: stage.stage_name,
-      startMilestoneId: stage.start_milestone_id,
-      expectedDate: stage.expected_date,
-      endMilestoneId: stage.end_milestone_id,
-      expectedDate2: stage.expected_date2,
-      uiPriority: stage.ui_priority,
-      details: stage.details,
-    })),
-    cycleType,
-    milestoneType,
-    milestoneTitle,
-    cycleDay,
-  );
-}
-
-export function getStageInfoFromData(
-  stageData: StageReferenceData[],
-  cycleType: string,
-  milestoneType: string,
-  milestoneTitle: string,
-  cycleDay?: number
-): { name: string; details: string } | null {
-  const cycleTemplateId = resolveCycleTemplateId(cycleType);
-  
-  // Try to find stage by milestone ID
-  const stageId = mapMilestoneToStageIdFromData(
-    stageData,
-    milestoneType,
-    milestoneTitle,
-    cycleType,
-  );
-  if (stageId) {
-    const stage = stageData.find(s => s.stageId === stageId);
-    if (stage) return { name: stage.stageName, details: stage.details };
-  }
-  
-  // Fallback: try to find stage by cycle day
-  if (cycleDay !== undefined) {
-    const matchingStages = stageData.filter(s => 
-      s.cycleTemplateId === cycleTemplateId &&
-      cycleDay >= (s.expectedDate ?? 0) &&
-      (cycleDay <= (s.expectedDate2 ?? 0) || !s.expectedDate2)
+  for (const milestoneName of firstMilestoneNames) {
+    const milestone = milestonesData.find((m: any) => 
+      m.cycle_template_id === cycleTemplateId && 
+      m.milestone_name === milestoneName
     );
-    
-    if (matchingStages.length > 0) {
-      // Return the most advanced stage when ranges overlap
-      const sorted = matchingStages.sort((a, b) => {
-        const priorityDiff = (b.uiPriority ?? 0) - (a.uiPriority ?? 0);
-        if (priorityDiff !== 0) return priorityDiff;
-        return (b.expectedDate ?? 0) - (a.expectedDate ?? 0);
-      });
-      return { name: sorted[0].stageName, details: sorted[0].details };
-    }
-    
-    // Special handling for early days (Day 1-2) of IVF cycles
-    // IVF doesn't have a stage for Day 1-2, so use Stimulation phase details
-    if (cycleTemplateId === 'IVF' && cycleDay >= 1 && cycleDay < 3) {
-      const stimulationStage = stageData.find(s => 
-        s.cycleTemplateId === 'IVF' && s.stageId === 'IVF_STIMULATION'
-      );
-      if (stimulationStage) {
-        return { name: stimulationStage.stageName, details: stimulationStage.details };
-      }
+    if (milestone) {
+      return milestone;
     }
   }
-  
+
+  // If no specific first milestone found, return the first milestone for this cycle type
+  return milestonesData.find((m: any) => m.cycle_template_id === cycleTemplateId) || null;
+}
+
+// SYNCHRONOUS deterministic stage detection - NO async, NO fallbacks, NO guessing
+export function getStageInfoWithJsonFallback(
+  stageReferenceData: any[], // Unused - kept for compatibility
+  activeCycle: any,
+  milestones: any[],
+  currentDay: number
+): StageDetectionResult {
+  if (!activeCycle) {
+    throw new Error('No active cycle provided - stage detection requires active cycle');
+  }
+
+  // Get the latest active milestone
+  const latestActiveMilestone = getLatestActiveMilestone(milestones);
+
+  // If no active milestone found (new cycle), use the first milestone for this cycle type
+  if (!latestActiveMilestone) {
+    console.log('[Stage Detection] No active milestone found - using first milestone for new cycle');
+    
+    // Get the first milestone for this cycle type
+    const firstMilestone = getFirstMilestoneForCycleType(activeCycle.type);
+    
+    if (!firstMilestone) {
+      throw new Error(`No milestones found for cycle type: ${activeCycle.type}`);
+    }
+
+    const stageInfo = getStageInfoByMilestoneId(firstMilestone.milestone_id);
+    
+    console.log('[Stage Detection] Using first milestone stage:', stageInfo.name);
+
+    return {
+      stage: {
+        name: stageInfo.name,
+        description: stageInfo.details,
+        details: stageInfo.details
+      },
+      source: 'first_milestone',
+      confidence: 'high'
+    };
+  }
+
+  // Get milestone ID by exact title match - SYNCHRONOUS
+  const milestoneId = getMilestoneIdByName(
+    activeCycle.type,
+    latestActiveMilestone.title
+  );
+  console.log("===============ml of id========",milestoneId)
+  console.log('[Stage Detection] Milestone ID found:', milestoneId);
+
+  // Get stage info by milestone ID - SYNCHRONOUS
+  const stageInfo = getStageInfoByMilestoneId(milestoneId);
+console.log(stageInfo,"===============stageInfo of id========",milestoneId)
+  console.log('[Stage Detection] Stage found:', stageInfo.name);
+
+  return {
+    stage: {
+      name: stageInfo.name,
+      description: stageInfo.details,
+      details: stageInfo.details
+    },
+    source: 'current_milestone',
+    confidence: 'high'
+  };
+}
+
+// Legacy stub functions for compatibility - these should not be used in the new system
+export function getStageInfoFromData(): { name: string; details: string } | null {
+  console.warn('getStageInfoFromData is deprecated - use getStageInfoWithJsonFallback instead');
   return null;
 }
 
-export function getStageInfoFromMilestones(
-  stageData: StageReferenceData[] | null,
-  cycleType: string,
-  milestones: Array<{
-    type: string;
-    title: string;
-    date?: string;
-    startDate?: string;
-    endDate?: string;
-  }> = [],
-  referenceDate: Date = new Date(),
-): { name: string; details: string } | null {
-  if (!cycleType || milestones.length === 0) return null;
-
-  const data =
-    stageData && stageData.length > 0
-      ? stageData
-      : STAGE_DATA.map((stage) => ({
-          stageId: stage.stage_id,
-          cycleTemplateId: stage.cycle_template_id,
-          stageName: stage.stage_name,
-          startMilestoneId: stage.start_milestone_id,
-          expectedDate: stage.expected_date,
-          endMilestoneId: stage.end_milestone_id,
-          expectedDate2: stage.expected_date2,
-          uiPriority: stage.ui_priority,
-          details: stage.details,
-        }));
-
-  const cycleTemplateId = resolveCycleTemplateId(cycleType);
-  const referenceKey = toDayKey(referenceDate);
-  if (referenceKey === null) return null;
-
-  const milestoneDayById = new Map<string, number>();
-  for (const milestone of milestones) {
-    const milestoneId = mapMilestoneToTemplateId(milestone.type, milestone.title, cycleType);
-    if (!milestoneId) continue;
-
-    const dayKey = toDayKey(milestone.startDate || milestone.date || milestone.endDate);
-    if (dayKey === null) continue;
-
-    const existing = milestoneDayById.get(milestoneId);
-    if (existing === undefined || dayKey < existing) {
-      milestoneDayById.set(milestoneId, dayKey);
-    }
-  }
-
-  const candidates = data.filter((stage) => {
-    if (stage.cycleTemplateId !== cycleTemplateId) return false;
-    const startDay = milestoneDayById.get(stage.startMilestoneId);
-    const endDay = milestoneDayById.get(stage.endMilestoneId);
-
-    if (startDay === undefined && endDay === undefined) {
-      return false;
-    }
-
-    if (startDay !== undefined && endDay !== undefined) {
-      return referenceKey >= startDay && referenceKey <= endDay;
-    }
-
-    if (startDay !== undefined) {
-      return referenceKey >= startDay;
-    }
-
-    return referenceKey <= (endDay as number);
-  });
-
-  if (!candidates.length) return null;
-
-  const sorted = candidates.sort((a, b) => {
-    const priorityDiff = (b.uiPriority ?? 0) - (a.uiPriority ?? 0);
-    if (priorityDiff !== 0) return priorityDiff;
-    return (b.expectedDate ?? 0) - (a.expectedDate ?? 0);
-  });
-
-  return { name: sorted[0].stageName, details: sorted[0].details };
-}
-
-// Get milestone template by milestone type/name
-export async function getMilestoneByType(
-  cycleType: string,
-  milestoneType: string,
-  milestoneTitle?: string
-): Promise<Milestone | null> {
-  const milestones = await getMilestonesForCycle(cycleType);
-  if (!milestones.length) return null;
-  
-  // Normalize inputs for matching - remove all special chars and spaces
-  const normalize = (str: string) => str.toLowerCase().replace(/[-\s_]/g, '').trim();
-  
-  // First, try to use the reverse mapping to get the expected milestone name
-  // e.g., "stimulation-start" -> "Stimulation Start"
-  const reverseMapping: { [key: string]: string } = {
-    'stimulationstart': 'Stimulation Start',
-    'stimulation-start': 'Stimulation Start',
-    'menstrualcyclestart': 'Menstrual Cycle Start',
-    'menstrual-cycle-start': 'Menstrual Cycle Start',
-    'eggcollection': 'Egg Collection',
-    'egg-collection': 'Egg Collection',
-    'triggershot': 'Trigger Shot',
-    'trigger-shot': 'Trigger Shot',
-    'embryotransfer': 'Embryo Transfer',
-    'embryo-transfer': 'Embryo Transfer',
-    'betatest': 'Pregnancy Blood Test (BETA)',
-    'beta-test': 'Pregnancy Blood Test (BETA)',
-    'pregnancybloodtest': 'Pregnancy Blood Test (BETA)',
-  };
-  
-  const normalizedType = normalize(milestoneType);
-  const expectedName = reverseMapping[normalizedType];
-  
-  // Try exact name match first if we have a mapping
-  if (expectedName) {
-    const exactMatch = milestones.find(m => 
-      normalize(m.name) === normalize(expectedName) || 
-      m.name.toLowerCase().includes(expectedName.toLowerCase()) ||
-      expectedName.toLowerCase().includes(m.name.toLowerCase())
-    );
-    if (exactMatch) return exactMatch;
-  }
-  
-  // Try to match by milestone type (e.g., "stimulation-start")
-  let matched = milestones.find(m => {
-    const normalizedName = normalize(m.name);
-    // Check for exact match or substring match
-    if (normalizedName === normalizedType || normalizedName.includes(normalizedType) || normalizedType.includes(normalizedName)) {
-      return true;
-    }
-    // Also check if milestone type maps to this name (e.g., "stimulation-start" -> "Stimulation Start")
-    const mappedType = mapMilestoneType(m.name);
-    const normalizedMapped = normalize(mappedType);
-    return normalizedMapped === normalizedType || normalizedMapped.includes(normalizedType);
-  });
-  
-  // If not found and we have a title, try matching by title
-  if (!matched && milestoneTitle) {
-    const normalizedTitle = normalize(milestoneTitle);
-    matched = milestones.find(m => {
-      const normalizedName = normalize(m.name);
-      // Check for exact match or substring match
-      if (normalizedName === normalizedTitle || normalizedName.includes(normalizedTitle) || normalizedTitle.includes(normalizedName)) {
-        return true;
-      }
-      // Check if title contains key words from milestone name
-      const nameWords = normalizedName.split(/\s+/).filter(w => w.length > 3);
-      const titleWords = normalizedTitle.split(/\s+/).filter(w => w.length > 3);
-      return nameWords.some(nw => titleWords.includes(nw)) || titleWords.some(tw => nameWords.includes(tw));
-    });
-  }
-  
-  return matched || null;
-}
-
-// Detect current phase based on cycle type, day, and milestone completion
-export async function detectCurrentPhase(
-  cycleType: string,
-  currentDay: number,
-  userMilestones: UserMilestone[] = []
-): Promise<CyclePhase> {
-  const normalizedType = normalizeCycleType(cycleType);
-  
-  // Helper to check if a milestone is completed or in progress
-  // Checks both type (slug) and title for flexibility
-  const isMilestoneActive = (searchTerm: string): boolean => {
-    const normalizedSearch = searchTerm.toLowerCase().replace(/\s+/g, '-');
-    const milestone = userMilestones.find(m => {
-      const normalizedType = (m.type || '').toLowerCase();
-      const normalizedTitle = (m.title || '').toLowerCase();
-      // Check if type matches the search term (with normalization)
-      if (normalizedType === normalizedSearch || normalizedType.includes(normalizedSearch)) {
-        return true;
-      }
-      // Fallback: check if title contains any significant words from search term
-      const searchWords = searchTerm.toLowerCase().split(/\s+/);
-      return searchWords.some(word => word.length > 3 && normalizedTitle.includes(word));
-    });
-    return milestone?.status === 'completed' || milestone?.status === 'in-progress';
-  };
-  
-  // IVF Fresh Cycle Phases
-  if (normalizedType === 'ivf_fresh') {
-    // Phase 7: Testing (Day 32+) - Note: CSV data should be used instead
-    // This is a fallback only if CSV data is not available
-    if (currentDay >= 32 || isMilestoneActive('beta-test') || isMilestoneActive('Pregnancy Blood Test')) {
-      return {
-        name: 'Transfer Phase', // Match CSV: IVF_TRANSFER
-        description: 'Pregnancy blood test (BETA hCG) to determine success',
-        color: 'text-purple-600',
-        icon: '🔬',
-        tips: [
-          'Continue all medications until instructed otherwise',
-          'Morning test is typically preferred',
-          'Results usually available same day',
-          'Have support available for results'
-        ]
-      };
-    }
-    
-    // Phase 6: Two-Week Wait (Days 20-31)
-    if (currentDay >= 20 || isMilestoneActive('embryo-transfer')) {
-      return {
-        name: 'Two-Week Wait',
-        description: 'Post-transfer waiting period before pregnancy test',
-        color: 'text-blue-600',
-        icon: '⏳',
-        tips: [
-          'Normal activity is safe',
-          'Mindfulness and relaxation techniques help',
-          'Avoid taking early home pregnancy tests',
-          'Stay busy with enjoyable activities'
-        ]
-      };
-    }
-    
-    // Phase 5: Pre-Transfer (Days 15-19)
-    if (currentDay >= 15 || isMilestoneActive('Fertilisation Update')) {
-      return {
-        name: 'Embryo Development',
-        description: 'Embryos developing in the lab before transfer',
-        color: 'text-green-600',
-        icon: '🧬',
-        tips: [
-          'Expect daily updates from the clinic',
-          'About 70-80% of collected eggs typically mature',
-          'Around 80% of mature eggs fertilize',
-          'Stay near your phone for clinic calls'
-        ]
-      };
-    }
-    
-    // Phase 4: Collection & Fertilization (Day 14)
-    if (currentDay >= 14 || isMilestoneActive('egg-collection')) {
-      return {
-        name: 'Egg Collection',
-        description: 'Egg retrieval procedure under sedation',
-        color: 'text-orange-600',
-        icon: '🥚',
-        tips: [
-          'Take the day off work',
-          'Have someone drive you home',
-          'Use heat pack for mild cramping',
-          'Expect fertilization update the next day'
-        ]
-      };
-    }
-    
-    // Phase 3: Pre-Collection (Days 12-13)
-    if (currentDay >= 12 || isMilestoneActive('trigger-shot')) {
-      return {
-        name: 'Trigger & Collection Prep',
-        description: 'Final egg maturation before collection',
-        color: 'text-amber-600',
-        icon: '💉',
-        tips: [
-          'Trigger must be given at precise time',
-          'Set multiple alarms/reminders',
-          'Collection is 34-36 hours after trigger',
-          'Rest and stay hydrated'
-        ]
-      };
-    }
-    
-    // Phase 2: Stimulation (Days 3-11)
-    if (currentDay >= 3 || isMilestoneActive('stimulation-start')) {
-      return {
-        name: 'Ovarian Stimulation',
-        description: 'Daily hormone injections to grow follicles',
-        color: 'text-pink-600',
-        icon: '💊',
-        tips: [
-          'Rotate injection sites daily',
-          'Stay well hydrated',
-          'Light exercise like walking helps',
-          'Track side effects in your notes'
-        ]
-      };
-    }
-    
-    // Phase 1: Pre-Stimulation (Days 1-2)
-    return {
-      name: 'Cycle Start',
-      description: 'Beginning of menstrual cycle and treatment preparation',
-      color: 'text-slate-600',
-      icon: '📅',
-      tips: [
-        'Mark exact time period starts',
-        'Call clinic if uncertain about day 1',
-        'Prepare medications and supplies',
-        'Review treatment calendar'
-      ]
-    };
-  }
-  
-  // Frozen Embryo Transfer (FET) Phases
-  if (normalizedType === 'fet' || normalizedType === 'ivf_frozen') {
-    // Phase 4: Testing (Day 27+) - Note: CSV data should be used instead
-    // This is a fallback only if CSV data is not available
-    if (currentDay >= 27 || isMilestoneActive('beta-test')) {
-      return {
-        name: 'Two-Week Wait', // Match CSV: FET_WAIT
-        description: 'Pregnancy blood test (BETA hCG)',
-        color: 'text-purple-600',
-        icon: '🔬',
-        tips: [
-          'Continue medications until results',
-          'Morning test preferred',
-          'Have support available',
-          'Results typically same day'
-        ]
-      };
-    }
-    
-    // Phase 3: Two-Week Wait (Days 15-26)
-    if (currentDay >= 15 || isMilestoneActive('frozen-transfer')) {
-      return {
-        name: 'Two-Week Wait',
-        description: 'Post-transfer waiting period',
-        color: 'text-blue-600',
-        icon: '⏳',
-        tips: [
-          'Normal activity is fine',
-          'Relaxation strategies help',
-          'Avoid early testing',
-          'Stay positive and busy'
-        ]
-      };
-    }
-    
-    // Phase 2: Lining Development (Days 10-14)
-    if (currentDay >= 10 || isMilestoneActive('lining-prep')) {
-      return {
-        name: 'Lining Preparation',
-        description: 'Preparing uterine lining for transfer',
-        color: 'text-green-600',
-        icon: '🌱',
-        tips: [
-          'Continue medications as prescribed',
-          'Lining should be ≥7mm for transfer',
-          'Ask about lining quality at scan',
-          'Drink water before scan if requested'
-        ]
-      };
-    }
-    
-    // Phase 1: Follicular Phase (Days 1-3) - Use CSV data instead
-    // This fallback should rarely be used if CSV data is loaded properly
-    return {
-      name: 'Follicular Phase',
-      description: 'Period starts new cycle',
-      color: 'text-slate-600',
-      icon: '📋',
-      tips: [
-        'Set medication reminders',
-        'Track any side effects',
-        'Keep medication diary',
-        'Monitor for side effects'
-      ]
-    };
-  }
-  
-  // IUI (Intrauterine Insemination) Phases
-  if (normalizedType === 'iui') {
-    // Phase 4: Testing (Day 28+) - Note: CSV data should be used instead
-    // This is a fallback only if CSV data is not available
-    if (currentDay >= 28 || isMilestoneActive('beta-test')) {
-      return {
-        name: 'Two-Week Wait', // Match CSV: IUI_WAIT
-        description: 'Pregnancy blood test',
-        color: 'text-purple-600',
-        icon: '🔬',
-        tips: [
-          'Continue prescribed medications',
-          'Have emotional support available',
-          'Discuss next steps with clinic',
-          'Results same day'
-        ]
-      };
-    }
-    
-    // Phase 3: Two-Week Wait (Days 14-27)
-    if (currentDay >= 14 || isMilestoneActive('iui-procedure')) {
-      return {
-        name: 'Two-Week Wait',
-        description: 'Post-insemination waiting period',
-        color: 'text-blue-600',
-        icon: '⏳',
-        tips: [
-          'Can return to normal activities',
-          'Light exercise recommended',
-          'Stay relaxed and positive',
-          'Avoid early testing'
-        ]
-      };
-    }
-    
-    // Phase 2: Pre-Procedure (Days 12-13)
-    if (currentDay >= 12 || isMilestoneActive('Follicle Tracking')) {
-      return {
-        name: 'Follicle Monitoring',
-        description: 'Confirming follicle maturity',
-        color: 'text-green-600',
-        icon: '🔍',
-        tips: [
-          'Scans may be at short notice',
-          'Keep phone available',
-          'Flexible schedule helpful',
-          'Results discussed same day'
-        ]
-      };
-    }
-    
-    // Phase 1: Ovulation Induction (Days 3-11)
-    return {
-      name: 'Ovulation Induction',
-      description: 'Medications to grow 1-2 follicles',
-      color: 'text-pink-600',
-      icon: '💊',
-      tips: [
-        'Record cycle days',
-        'Follow clinic instructions carefully',
-        'Monitor for side effects',
-        'Similar to light IVF stimulation'
-      ]
-    };
-  }
-  
-  // Egg Freezing Phases
-  if (normalizedType === 'egg_freezing') {
-    // Phase 5: Collection (Day 14+)
-    if (currentDay >= 14 || isMilestoneActive('Egg Collection')) {
-      return {
-        name: 'Egg Collection',
-        description: 'Egg retrieval and freezing procedure',
-        color: 'text-orange-600',
-        icon: '❄️',
-        tips: [
-          'Take the day off',
-          'Someone must drive you home',
-          'Heat pack for comfort',
-          'Eggs frozen immediately after collection'
-        ]
-      };
-    }
-    
-    // Phase 4: Pre-Collection (Days 12-13)
-    if (currentDay >= 12 || isMilestoneActive('Trigger Injection')) {
-      return {
-        name: 'Trigger & Collection Prep',
-        description: 'Final egg maturation',
-        color: 'text-amber-600',
-        icon: '💉',
-        tips: [
-          'Precise timing critical',
-          'Set multiple alarms',
-          'Collection 34-36 hours after',
-          'Rest and hydrate'
-        ]
-      };
-    }
-    
-    // Phase 3: Monitoring (Days 7-11)
-    if (currentDay >= 7 || isMilestoneActive('Monitoring Scan')) {
-      return {
-        name: 'Monitoring Phase',
-        description: 'Tracking follicle growth',
-        color: 'text-blue-600',
-        icon: '📊',
-        tips: [
-          'Regular scans and blood tests',
-          'Medication dose may be adjusted',
-          'Wear comfortable clothes',
-          'Keep snacks for after bloods'
-        ]
-      };
-    }
-    
-    // Phase 2: Stimulation (Days 3-6)
-    if (currentDay >= 3 || isMilestoneActive('Stimulation Start')) {
-      return {
-        name: 'Ovarian Stimulation',
-        description: 'Daily hormone injections',
-        color: 'text-pink-600',
-        icon: '💊',
-        tips: [
-          'Rotate injection sites',
-          'Stay hydrated',
-          'Light exercise helps',
-          'Track how you feel'
-        ]
-      };
-    }
-    
-    // Phase 1: Cycle Start (Days 1-2)
-    return {
-      name: 'Cycle Start',
-      description: 'Beginning of treatment',
-      color: 'text-slate-600',
-      icon: '📅',
-      tips: [
-        'Mark exact period start time',
-        'Call clinic if uncertain',
-        'Prepare supplies',
-        'Review calendar'
-      ]
-    };
-  }
-  
-  // Donor Conception Phases
-  if (normalizedType === 'donor_conception') {
-    // Phase 4: Treatment (Day 45+)
-    if (currentDay >= 45 || isMilestoneActive('Treatment Start')) {
-      return {
-        name: 'Treatment Underway',
-        description: 'Following chosen treatment pathway',
-        color: 'text-green-600',
-        icon: '🌟',
-        tips: [
-          'Seek peer support',
-          'Continue counselling if helpful',
-          'Stay connected with support network',
-          'Treatment specific to chosen pathway'
-        ]
-      };
-    }
-    
-    // Phase 3: Matching (Days 30-44)
-    if (currentDay >= 30 || isMilestoneActive('Donor Matching')) {
-      return {
-        name: 'Donor Matching',
-        description: 'Reviewing and selecting donor',
-        color: 'text-blue-600',
-        icon: '🤝',
-        tips: [
-          'Consider physical characteristics',
-          'Think about personality traits',
-          'Discuss thoroughly with partner',
-          'Take time to make decision'
-        ]
-      };
-    }
-    
-    // Phase 2: Screening (Days 14-29)
-    if (currentDay >= 14 || isMilestoneActive('Donor Screening')) {
-      return {
-        name: 'Screening & Legal',
-        description: 'Donor screening and legal processes',
-        color: 'text-amber-600',
-        icon: '📋',
-        tips: [
-          'Ask about wait times',
-          'Use time for emotional preparation',
-          'Consider support groups',
-          'Complete all paperwork'
-        ]
-      };
-    }
-    
-    // Phase 1: Counselling (Days 1-13)
-    return {
-      name: 'Counselling Phase',
-      description: 'Mandatory counselling and preparation',
-      color: 'text-purple-600',
-      icon: '💭',
-      tips: [
-        'Write questions in advance',
-        'Be honest about concerns',
-        'Take time to process',
-        'Involves exploration of future implications'
-      ]
-    };
-  }
-  
-  // Default fallback
-  return {
-    name: 'Active Cycle',
-    description: 'Treatment in progress',
-    color: 'text-slate-600',
-    icon: '🔄',
-    tips: [
-      'Track all appointments and medications',
-      'Keep notes on how you feel',
-      'Stay connected with your clinic'
-    ]
-  };
-}
-
-// Extract symptoms from patient insights text
-export function extractSymptoms(patientInsights: string): string[] {
-  if (!patientInsights) return [];
-  
-  // Common symptom keywords to look for
-  const symptomKeywords = [
-    'bloating', 'bloated',
-    'mood swings', 'mood swing',
-    'headache', 'headaches',
-    'nausea', 'nauseous',
-    'fatigue', 'tired', 'tiredness',
-    'cramping', 'cramps',
-    'spotting', 'bleeding',
-    'abdominal heaviness', 'abdominal pain',
-    'breast tenderness', 'breast pain',
-    'hot flashes', 'hot flush',
-    'dizziness', 'dizzy',
-    'constipation',
-    'diarrhea', 'diarrhoea',
-    'insomnia', 'sleep issues',
-    'irritability', 'irritable',
-    'anxiety', 'anxious',
-    'depression', 'depressed',
-    'back pain', 'backache',
-    'joint pain',
-    'swelling', 'swollen',
-    'tenderness',
-    'discomfort',
-    'pain',
-    'soreness', 'sore'
-  ];
-  
-  const symptoms: string[] = [];
-  const lowerText = patientInsights.toLowerCase();
-  
-  // Extract symptoms based on keywords
-  symptomKeywords.forEach(keyword => {
-    if (lowerText.includes(keyword)) {
-      // Try to extract the full sentence or phrase containing the symptom
-      const sentences = patientInsights.split(/[.,;]/);
-      sentences.forEach(sentence => {
-        const lowerSentence = sentence.toLowerCase();
-        if (lowerSentence.includes(keyword) && !symptoms.includes(sentence.trim())) {
-          // Clean up the sentence
-          let symptomText = sentence.trim();
-          // Remove leading words like "may", "might", "sometimes", "can"
-          symptomText = symptomText.replace(/^(may|might|sometimes|can|could|will|would)\s+/i, '');
-          // Capitalize first letter
-          symptomText = symptomText.charAt(0).toUpperCase() + symptomText.slice(1);
-          if (symptomText.length > 3) {
-            symptoms.push(symptomText);
-          }
-        }
-      });
-    }
-  });
-  
-  // If no symptoms found, try to extract common phrases
-  if (symptoms.length === 0) {
-    // Look for patterns like "mild X", "some X", "X possible"
-    const patterns = [
-      /(mild|some|slight|moderate|severe)\s+([a-z\s]+?)(?:\.|,|$)/gi,
-      /([a-z\s]+?)\s+(?:possible|expected|common|normal)/gi
-    ];
-    
-    patterns.forEach(pattern => {
-      const matches = patientInsights.match(pattern);
-      if (matches) {
-        matches.forEach(match => {
-          const cleaned = match.trim().replace(/^(may|might|sometimes|can|could|will|would)\s+/i, '');
-          if (cleaned.length > 5 && cleaned.length < 100) {
-            symptoms.push(cleaned.charAt(0).toUpperCase() + cleaned.slice(1));
-          }
-        });
-      }
-    });
-  }
-  
-  // Remove duplicates and return
-  return [...new Set(symptoms)].slice(0, 6); // Limit to 6 symptoms
-}
-
-export function getSuggestedSymptomsFromMilestone(milestone: Milestone | null | undefined): string[] {
-  if (!milestone) return [];
-  const sources = [
-    milestone.patientInsights,
-    milestone.medicalDetails,
-    milestone.monitoringProcedures
-  ].filter(Boolean) as string[];
-
-  const allSymptoms = sources.flatMap((text) => extractSymptoms(text));
-  return [...new Set(allSymptoms)].slice(0, 6);
+export function getStageInfoFromMilestones(): { name: string; details: string } | null {
+  console.warn('getStageInfoFromMilestones is deprecated - use getStageInfoWithJsonFallback instead');
+  return null;
 }
