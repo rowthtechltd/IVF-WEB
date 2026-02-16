@@ -690,7 +690,7 @@ export default function Home() {
                       {currentPhase.stage.name}
                     </h4>
                     {/* Source indicator */}
-                    <div className="flex items-center space-x-1">
+                    {/* <div className="flex items-center space-x-1">
                       {currentPhase.source === 'current_milestone' && (
                         <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full" title="Based on current milestone">
                           Current
@@ -706,11 +706,20 @@ export default function Home() {
                           Estimated
                         </span>
                       )}
-                    </div>
+                    </div> */}
                   </div>
-                  <p className="text-xs text-muted-foreground" data-testid="phase-description">
-                    {currentPhase.stage.description}
-                  </p>
+                  {currentPhase.stage.description && (
+                    <div className="mb-2">
+                      <ul className="text-xs text-muted-foreground space-y-1" data-testid="phase-description">
+                        {currentPhase.stage.description.split('\n').filter(line => line.trim()).map((line, index) => (
+                          <li key={index} className="flex items-start space-x-2">
+                            <span className="text-primary mt-0.5 text-xs">•</span>
+                            <span>{line.trim()}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {/* Additional context for fallback scenarios */}
                   {currentPhase.source === 'fallback_milestone' && currentPhase.fallbackMilestone && (
                     <p className="text-xs text-muted-foreground mt-1 italic">

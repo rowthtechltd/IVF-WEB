@@ -111,9 +111,9 @@ const formatReminderDateTime = (date: Date) => {
   const hasSpecificTime = date.getHours() !== 0 || date.getMinutes() !== 0;
   const timePart = hasSpecificTime
     ? date.toLocaleTimeString("en-AU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+      hour: "2-digit",
+      minute: "2-digit",
+    })
     : "All day";
   return `${datePart} • ${timePart}`;
 };
@@ -286,7 +286,7 @@ export default function Tracking() {
   const { data: activeCycle } = useQuery<Cycle>({
     queryKey: ["/api/cycles/active"],
   });
-  
+
   // Load cycle-specific milestones from JSON
   const [cycleMilestones, setCycleMilestones] = useState<any[]>([]);
   const [selectedMilestoneDetails, setSelectedMilestoneDetails] = useState<any>(null);
@@ -483,7 +483,7 @@ export default function Tracking() {
   const [currentPhase, setCurrentPhase] = useState<StageDetectionResult | null>(null);
   const [currentMilestoneTemplate, setCurrentMilestoneTemplate] = useState<any>(null);
   const [currentStageDetails, setCurrentStageDetails] = useState<string | null>(null);
-  
+
   const [, setLocation] = useLocation();
 
   const { data: allCycles = [] } = useQuery<Cycle[]>({
@@ -561,11 +561,11 @@ export default function Tracking() {
     enabled: Boolean(summaryCycleId),
     staleTime: 0,
   });
-  
+
   // Load cycle-specific milestones from JSON
   useEffect(() => {
     if (!activeCycle) return;
-    
+
     const loadCycleMilestones = async () => {
       try {
         const milestones = await getMilestonesForCycle(activeCycle.type);
@@ -574,7 +574,7 @@ export default function Tracking() {
         console.error('Error loading cycle milestones:', error);
       }
     };
-    
+
     loadCycleMilestones();
   }, [activeCycle]);
 
@@ -625,17 +625,17 @@ export default function Tracking() {
   const todaysMedications = medications.filter((medication) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
+
     // Handle date strings (YYYY-MM-DD format from database)
-    const startDateStr = medication.startDate instanceof Date 
+    const startDateStr = medication.startDate instanceof Date
       ? medication.startDate.toISOString().split('T')[0]
       : medication.startDate;
     const startDate = new Date(startDateStr + 'T00:00:00');
-    
-    const endDateStr = medication.endDate 
-      ? (medication.endDate instanceof Date 
-          ? medication.endDate.toISOString().split('T')[0]
-          : medication.endDate)
+
+    const endDateStr = medication.endDate
+      ? (medication.endDate instanceof Date
+        ? medication.endDate.toISOString().split('T')[0]
+        : medication.endDate)
       : null;
     const endDate = endDateStr ? new Date(endDateStr + 'T00:00:00') : null;
 
@@ -657,7 +657,7 @@ export default function Tracking() {
 
     // Check frequency to see if medication should be taken today
     const daysSinceStart = Math.floor((today.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-    
+
     let shouldShow = false;
     switch (medication.frequency) {
       case 'daily':
@@ -678,12 +678,12 @@ export default function Tracking() {
         console.warn(`[Today's Meds] ${medication.name}: Unknown frequency "${medication.frequency}", showing anyway`);
         shouldShow = true; // Default to showing if frequency is unknown
     }
-    
+
     console.log(`[Today's Meds] ${medication.name}: start=${startDateStr}, end=${endDateStr || 'none'}, frequency=${medication.frequency}, daysSinceStart=${daysSinceStart}, shouldShow=${shouldShow}`);
-    
+
     return shouldShow;
   });
-  
+
   console.log(`[Today's Meds] Total medications: ${medications.length}, Today's medications: ${todaysMedications.length}`);
 
   const upcomingReminderItems = useMemo<ReminderItem[]>(() => {
@@ -858,11 +858,11 @@ export default function Tracking() {
     if (value <= 3) return 'Severe';
     return 'Very Severe';
   };
-  
+
   // Detect current phase - prioritize latest active milestone over cycle day
   useEffect(() => {
     if (!activeCycle) return;
-    
+
     const loadCurrentPhase = async () => {
       try {
         // Use the new JSON-based stage detection
@@ -882,7 +882,7 @@ export default function Tracking() {
         console.error('Error detecting current phase:', error);
       }
     };
-    
+
     loadCurrentPhase();
   }, [activeCycle?.id, activeCycle?.type, activeCycle?.startDate, milestonesKey, stageReferenceData.length]);
 
@@ -896,18 +896,18 @@ export default function Tracking() {
     onSuccess: async (newCycle) => {
       // Directly update the cache with the new cycle
       queryClient.setQueryData<Cycle | null>(["/api/cycles/active"], newCycle);
-      
+
       // Add the new cycle to the cycles list
       queryClient.setQueryData<Cycle[]>(["/api/cycles"], (oldCycles = []) => {
         // Check if cycle already exists (shouldn't, but just in case)
         const exists = oldCycles.some(c => c.id === newCycle.id);
         return exists ? oldCycles : [newCycle, ...oldCycles];
       });
-      
+
       // Also invalidate to ensure all related queries update
       queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
-      
+
       toast({
         title: "Cycle started",
         description: "Your new treatment cycle has been created.",
@@ -958,16 +958,16 @@ export default function Tracking() {
         // Set active cycle to null since it's no longer active
         queryClient.setQueryData<Cycle | null>(["/api/cycles/active"], null);
       }
-      
+
       // Update the cycles list with the updated cycle
       queryClient.setQueryData<Cycle[]>(["/api/cycles"], (oldCycles = []) => {
         return oldCycles.map((c) => (c.id === data.cycle.id ? data.cycle : c));
       });
-      
+
       // Also invalidate to ensure all related queries update
       queryClient.invalidateQueries({ queryKey: ["/api/cycles"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cycles/active"] });
-      
+
       toast({
         title: variables.updates.status === "completed" ? "Cycle completed" : "Cycle updated",
         description:
@@ -993,11 +993,11 @@ export default function Tracking() {
 
   const handleFinishCycle = (result: string) => {
     if (!activeCycle) return;
-    
+
     finishCycleMutation.mutate({
       cycle: activeCycle,
       updates: {
-      status: "completed",
+        status: "completed",
         endDate: formatDateForAPI(new Date()),
         result: result,
       },
@@ -1102,10 +1102,10 @@ export default function Tracking() {
   // Helper function to normalize duration/appearance values to match select item values
   const normalizeDurationValue = (value: string): string => {
     if (!value) return "";
-    
+
     // Normalize: lowercase and replace spaces with hyphens
     const normalized = value.toLowerCase().trim().replace(/\s+/g, '-');
-    
+
     // Map common variations to select values
     const durationMap: { [key: string]: string } = {
       // Duration values
@@ -1129,19 +1129,19 @@ export default function Tracking() {
       "red": "red",
       "dark-red": "dark-red",
     };
-    
+
     // Check if normalized value matches a select value
     if (durationMap[normalized]) {
       return durationMap[normalized];
     }
-    
+
     // If not found, try partial matching
     for (const [key, mappedValue] of Object.entries(durationMap)) {
       if (normalized.includes(key) || key.includes(normalized)) {
         return mappedValue;
       }
     }
-    
+
     // Return normalized value as fallback
     return normalized;
   };
@@ -1157,7 +1157,7 @@ export default function Tracking() {
     if (symptom.notes) {
       const notesLines = symptom.notes.split('\n\n');
       const symptomInfoLine = notesLines.find(line => line.includes('Symptom:'));
-      
+
       if (symptomInfoLine) {
         // Extract symptom name
         const symptomMatch = symptomInfoLine.match(/Symptom:\s*(.+?)\s*\|/);
@@ -1165,20 +1165,20 @@ export default function Tracking() {
           const symptomName = symptomMatch[1].toLowerCase().replace(/\s+/g, '-');
           symptomType = symptomName;
         }
-        
+
         // Extract severity
         const severityMatch = symptomInfoLine.match(/Severity:\s*(.+?)(?:\s*\||$)/);
         if (severityMatch) {
           severity = severityMatch[1].toLowerCase();
         }
-        
+
         // Extract duration or appearance
         const durationMatch = symptomInfoLine.match(/(?:Duration|Appearance):\s*(.+?)(?:\s*\||$)/);
         if (durationMatch) {
           duration = normalizeDurationValue(durationMatch[1]);
         }
       }
-      
+
       // Get user notes (everything after the symptom info line)
       const userNotesLines = notesLines.filter(line => !line.includes('Symptom:'));
       userNotes = userNotesLines.join('\n\n');
@@ -1233,7 +1233,7 @@ export default function Tracking() {
       setEditMedicationDosage(editingMedication.dosage);
       setEditMedicationTime(editingMedication.time || "");
       setEditMedicationFrequency(editingMedication.frequency);
-      const startDateStr = editingMedication.startDate instanceof Date 
+      const startDateStr = editingMedication.startDate instanceof Date
         ? editingMedication.startDate.toISOString().split('T')[0]
         : editingMedication.startDate;
       setEditMedicationStartDate(startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date());
@@ -1494,7 +1494,7 @@ export default function Tracking() {
 
     // Build notes string - ALWAYS include symptom type and severity for display
     const notesParts: string[] = [];
-    
+
     // Always add symptom type and severity at the beginning
     const symptomName = selectedSymptom.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
     let symptomInfo = `Symptom: ${symptomName} | Severity: ${symptomSeverity}`;
@@ -1503,7 +1503,7 @@ export default function Tracking() {
       symptomInfo += ` | ${durationLabel}: ${symptomDuration}`;
     }
     notesParts.push(symptomInfo);
-    
+
     // Add user notes if provided
     if (symptomNotes) {
       notesParts.push(symptomNotes);
@@ -1522,12 +1522,12 @@ export default function Tracking() {
 
   const confirmCancelCycle = () => {
     if (!activeCycle) return;
-    
+
     const updates: any = {
       status: "cancelled",
       endDate: formatDateForAPI(new Date()),
     };
-    
+
     // Build cancellation reason text from selected reason and custom notes
     const reasonParts: string[] = [];
     if (selectedCancelReason) {
@@ -1536,21 +1536,21 @@ export default function Tracking() {
     if (cancelReason.trim()) {
       reasonParts.push(cancelReason.trim());
     }
-    
+
     // Save cancel reason to notes if provided
     if (reasonParts.length > 0) {
       const reasonText = reasonParts.join(selectedCancelReason && cancelReason.trim() ? " - " : "");
       const existingNotes = activeCycle.notes || "";
-      updates.notes = existingNotes 
+      updates.notes = existingNotes
         ? `${existingNotes}\n\nCancellation reason: ${reasonText}`
         : `Cancellation reason: ${reasonText}`;
     }
-    
+
     finishCycleMutation.mutate({
       cycle: activeCycle,
       updates,
     });
-    
+
     // Reset cancel reason and close dialog
     setCancelReason("");
     setSelectedCancelReason("");
@@ -1559,21 +1559,21 @@ export default function Tracking() {
 
   const handleGenerateSummary = async () => {
     if (!activeCycle) return;
-    
+
     try {
       // Fetch HTML with authentication
       const response = await apiRequest("GET", `/api/cycles/${activeCycle.id}/summary?format=html`);
       const html = await response.text();
-      
+
       // Create blob and open in new window
       const blob = new Blob([html], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
       const newWindow = window.open(url, '_blank', 'noopener,noreferrer');
-      
+
       if (newWindow) {
         // Clean up blob URL after window opens
         setTimeout(() => URL.revokeObjectURL(url), 100);
-        
+
         toast({
           title: "Summary generated",
           description: "Your cycle summary report has been opened in a new window. You can print or save it from there.",
@@ -1621,7 +1621,7 @@ export default function Tracking() {
 
     try {
       setDownloadingFormat(format);
-      
+
       // Use fetch directly instead of apiRequest to have more control
       const { data: { session } } = await supabase.auth.getSession();
       const headers: Record<string, string> = {};
@@ -1647,7 +1647,7 @@ export default function Tracking() {
 
       // Get the blob directly
       const blob = await response.blob();
-      
+
       // Check if blob is empty
       if (blob.size === 0) {
         throw new Error("Downloaded file is empty");
@@ -1675,7 +1675,7 @@ export default function Tracking() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      
+
       toast({
         title: format === "pdf" ? "PDF ready" : "CSV ready",
         description: `${format.toUpperCase()} download started.`,
@@ -1734,7 +1734,7 @@ export default function Tracking() {
       // Get or generate share token
       const response = await apiRequest("GET", `/api/cycles/${targetCycle.id}/share-token`);
       const { shareToken } = await response.json();
-      
+
       // Create a public share link that works without login
       const shareUrl = `${window.location.origin}/share/${shareToken}`;
       const copied = await copyTextToClipboard(shareUrl);
@@ -2099,7 +2099,7 @@ export default function Tracking() {
     }
 
     const name = selectedMedication === "Custom" ? medicationName : selectedMedication;
-    
+
     if (!name || !medicationDosage || !medicationFrequency) {
       toast({
         title: "Required fields",
@@ -2177,7 +2177,7 @@ export default function Tracking() {
 
   const handleLogDose = () => {
     if (!loggingMedication) return;
-    
+
     const year = logDoseDate.getFullYear();
     const month = String(logDoseDate.getMonth() + 1).padStart(2, '0');
     const day = String(logDoseDate.getDate()).padStart(2, '0');
@@ -2196,15 +2196,15 @@ export default function Tracking() {
     // Get medication start date (startDate is always a string from API)
     const startDateStr = String(endingMedication.startDate || '');
     const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
-    
+
     // Get today's date (start of day)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
+
     // Get selected end date (start of day)
     const endDate = new Date(medicationEndDate);
     endDate.setHours(0, 0, 0, 0);
-    
+
     // Validate: end date must be >= start date and >= today
     if (startDate) {
       const minDate = startDate > today ? startDate : today;
@@ -2241,7 +2241,7 @@ export default function Tracking() {
   const handleEditPendingMilestone = (milestoneType: string, title: string) => {
     // Check if this milestone already exists in saved milestones
     const existingMilestone = milestones.find(m => m.type === milestoneType);
-    
+
     if (existingMilestone) {
       // Edit existing milestone
       setEditingMilestone(existingMilestone);
@@ -2268,15 +2268,15 @@ export default function Tracking() {
   const getStatusIcon = (status: string | null | undefined) => {
     // Normalize status to handle variations
     if (!status) return <Clock className="text-muted-foreground" size={18} />;
-    
+
     // Normalize: lowercase, trim, and replace spaces/underscores with hyphens
     const normalizedStatus = status.toLowerCase().trim().replace(/[\s_]/g, '-');
-    
+
     // Handle in-progress status (with multiple possible formats)
     if (normalizedStatus === "in-progress" || normalizedStatus.includes("progress")) {
       return <Play className="text-white" size={18} strokeWidth={2.5} fill="currentColor" />;
     }
-    
+
     switch (normalizedStatus) {
       case "completed":
         return <CheckCircle2 className="text-primary-foreground" size={18} />;
@@ -2292,10 +2292,10 @@ export default function Tracking() {
   const getStatusColor = (status: string | null | undefined) => {
     // Normalize status to handle variations
     if (!status) return "bg-muted";
-    
+
     // Normalize: lowercase, trim, and replace spaces/underscores with hyphens
     const normalizedStatus = status.toLowerCase().trim().replace(/[\s_]/g, '-');
-    
+
     switch (normalizedStatus) {
       case "completed":
         return "bg-primary";
@@ -2334,7 +2334,7 @@ export default function Tracking() {
     if (milestone) {
       return `Usually day ${milestone.day} of cycle`;
     }
-    
+
     // Fallback for unmapped types
     return "Pending";
   };
@@ -2377,10 +2377,10 @@ export default function Tracking() {
     console.log('[Medications] Mapping medications, count:', medicationInfoList.length);
     return medicationInfoList.map(med => ({
       id: med.id,
-            name: med.name,
-            type: med.class.toLowerCase().replace(/\s+/g, '-'), // Convert class to type format
-            category: med.class // Use class as category
-          }));
+      name: med.name,
+      type: med.class.toLowerCase().replace(/\s+/g, '-'), // Convert class to type format
+      category: med.class // Use class as category
+    }));
   }, [medicationInfoList]);
 
   const filteredMedications = commonMedications.filter(med => {
@@ -2389,7 +2389,7 @@ export default function Tracking() {
     let typeMatch = true;
     if (selectedMedicationType && selectedMedicationType !== "" && selectedMedicationType !== "all") {
       const categoryLower = med.category.toLowerCase();
-      typeMatch = 
+      typeMatch =
         (selectedMedicationType === "recombinant-fsh" && categoryLower.includes("recombinant fsh")) ||
         (selectedMedicationType === "hmg" && categoryLower.includes("hmg")) ||
         (selectedMedicationType === "gnrh-antagonist" && categoryLower.includes("gnrh antagonist")) ||
@@ -2417,33 +2417,33 @@ export default function Tracking() {
           </div>
         </Card>
       </div>
-      
+
       {/* Tabs */}
       <div className="px-6 mb-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="flex items-center bg-muted rounded-2xl p-1.5 w-full gap-1 h-12">
-            <TabsTrigger 
+            <TabsTrigger
               value="cycle"
               className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-cycle"
             >
               Cycle
             </TabsTrigger>
-            <TabsTrigger 
+            <TabsTrigger
               value="meds"
               className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-meds"
             >
               Meds
             </TabsTrigger>
-            <TabsTrigger 
+            <TabsTrigger
               value="symptoms"
               className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-symptoms"
             >
               Symptoms
             </TabsTrigger>
-            <TabsTrigger 
+            <TabsTrigger
               value="events"
               className="flex-1 py-2.5 px-2.5 rounded-xl text-sm font-medium text-center whitespace-normal break-words data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               data-testid="tab-events"
@@ -2451,100 +2451,100 @@ export default function Tracking() {
               Appointments
             </TabsTrigger>
           </TabsList>
-          
+
           {/* Cycle Tab */}
           <TabsContent value="cycle" className="mt-6 space-y-3">
             {!activeCycle ? (
               <>
                 {/* Start New Cycle */}
                 <Card className="rounded-2xl p-6 shadow-sm">
-                <div className="flex items-center space-x-3 mb-4">
-                  <CalendarIcon className="text-foreground" size={20} />
-                  <div>
-                    <h3 className="font-semibold text-foreground" data-testid="start-cycle-title">
-                      Start New Cycle
-                    </h3>
-                    <p className="text-sm text-muted-foreground" data-testid="start-cycle-subtitle">
-                      Begin tracking a new treatment cycle
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="cycle-type" className="text-sm font-medium text-foreground">
-                      Cycle Type
-                    </Label>
-                    <Select value={newCycleType} onValueChange={setNewCycleType} disabled={isLoadingCycleTypes || cycleTypes.length === 0}>
-                      <SelectTrigger className="mt-1" data-testid="select-cycle-type">
-                        <SelectValue placeholder={isLoadingCycleTypes ? "Loading..." : cycleTypes.length === 0 ? "No cycle types available" : "Select cycle type"} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {cycleTypes.map((type: any) => (
-                          <SelectItem key={type.id} value={type.id}>
-                            {type.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {cycleTypesError && (
-                      <p className="text-xs text-destructive mt-1">Failed to load cycle types. Please refresh.</p>
-                    )}
-                  </div>
-                  
-                  <div>
-                    <Label htmlFor="start-date" className="text-sm font-medium text-foreground">
-                      Start Date
-                    </Label>
-                    <Input
-                      id="start-date"
-                      type="date"
-                      value={newCycleStartDate}
-                      onChange={(e) => setNewCycleStartDate(e.target.value)}
-                      className="mt-1"
-                      data-testid="input-start-date"
-                    />
-                  </div>
-                  
-                  <div>
-                    <Label htmlFor="clinic" className="text-sm font-medium text-foreground">
-                      Clinic
-                    </Label>
-                    <Input
-                      id="clinic"
-                      value={newCycleClinic}
-                      onChange={(e) => setNewCycleClinic(e.target.value)}
-                      placeholder="Enter clinic name"
-                      className="mt-1"
-                      data-testid="input-clinic"
-                    />
-                  </div>
-                  
-                  <div>
-                    <Label htmlFor="doctor" className="text-sm font-medium text-foreground">
-                      Doctor
-                    </Label>
-                    <Input
-                      id="doctor"
-                      value={newCycleDoctor}
-                      onChange={(e) => setNewCycleDoctor(e.target.value)}
-                      placeholder="Enter doctor name"
-                      className="mt-1"
-                      data-testid="input-doctor"
-                    />
+                  <div className="flex items-center space-x-3 mb-4">
+                    <CalendarIcon className="text-foreground" size={20} />
+                    <div>
+                      <h3 className="font-semibold text-foreground" data-testid="start-cycle-title">
+                        Start New Cycle
+                      </h3>
+                      <p className="text-sm text-muted-foreground" data-testid="start-cycle-subtitle">
+                        Begin tracking a new treatment cycle
+                      </p>
+                    </div>
                   </div>
 
-                  
-                  <Button
-                    onClick={handleStartCycle}
-                    disabled={startCycleMutation.isPending || !newCycleType || !newCycleStartDate}
-                    className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-                    data-testid="button-start-cycle"
-                  >
-                    {startCycleMutation.isPending ? "Starting..." : "Start Cycle Tracking"}
-                  </Button>
-                </div>
-              </Card>
+                  <div className="space-y-4">
+                    <div>
+                      <Label htmlFor="cycle-type" className="text-sm font-medium text-foreground">
+                        Cycle Type
+                      </Label>
+                      <Select value={newCycleType} onValueChange={setNewCycleType} disabled={isLoadingCycleTypes || cycleTypes.length === 0}>
+                        <SelectTrigger className="mt-1" data-testid="select-cycle-type">
+                          <SelectValue placeholder={isLoadingCycleTypes ? "Loading..." : cycleTypes.length === 0 ? "No cycle types available" : "Select cycle type"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {cycleTypes.map((type: any) => (
+                            <SelectItem key={type.id} value={type.id}>
+                              {type.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {cycleTypesError && (
+                        <p className="text-xs text-destructive mt-1">Failed to load cycle types. Please refresh.</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <Label htmlFor="start-date" className="text-sm font-medium text-foreground">
+                        Start Date
+                      </Label>
+                      <Input
+                        id="start-date"
+                        type="date"
+                        value={newCycleStartDate}
+                        onChange={(e) => setNewCycleStartDate(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-start-date"
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="clinic" className="text-sm font-medium text-foreground">
+                        Clinic
+                      </Label>
+                      <Input
+                        id="clinic"
+                        value={newCycleClinic}
+                        onChange={(e) => setNewCycleClinic(e.target.value)}
+                        placeholder="Enter clinic name"
+                        className="mt-1"
+                        data-testid="input-clinic"
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="doctor" className="text-sm font-medium text-foreground">
+                        Doctor
+                      </Label>
+                      <Input
+                        id="doctor"
+                        value={newCycleDoctor}
+                        onChange={(e) => setNewCycleDoctor(e.target.value)}
+                        placeholder="Enter doctor name"
+                        className="mt-1"
+                        data-testid="input-doctor"
+                      />
+                    </div>
+
+
+                    <Button
+                      onClick={handleStartCycle}
+                      disabled={startCycleMutation.isPending || !newCycleType || !newCycleStartDate}
+                      className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+                      data-testid="button-start-cycle"
+                    >
+                      {startCycleMutation.isPending ? "Starting..." : "Start Cycle Tracking"}
+                    </Button>
+                  </div>
+                </Card>
               </>
             ) : (
               /* Detailed Cycle Status View */
@@ -2574,30 +2574,30 @@ export default function Tracking() {
                       <span>Cycle Progress</span>
                       <span>
                         {activeCycle.type === 'ivf-fresh' ? '~28 days' :
-                         activeCycle.type === 'ivf-frozen' ? '~21 days' :
-                         activeCycle.type === 'iui' ? '~14 days' : '~28 days'}
+                          activeCycle.type === 'ivf-frozen' ? '~21 days' :
+                            activeCycle.type === 'iui' ? '~14 days' : '~28 days'}
                       </span>
                     </div>
-                    <Progress 
+                    <Progress
                       value={(() => {
                         // Check if cycle is completed or cancelled
                         const isCycleEnded = activeCycle.status === 'completed' || activeCycle.status === 'cancelled';
-                        
+
                         // Calculate day-based progress
                         const daysSinceStart = Math.ceil((Date.now() - new Date(activeCycle.startDate).getTime()) / (1000 * 60 * 60 * 24));
                         const estimatedLength = activeCycle.type === 'ivf-fresh' ? 28 :
-                                               activeCycle.type === 'ivf-frozen' ? 21 :
-                                               activeCycle.type === 'iui' ? 14 : 28;
+                          activeCycle.type === 'ivf-frozen' ? 21 :
+                            activeCycle.type === 'iui' ? 14 : 28;
                         const dayBasedProgress = Math.min((daysSinceStart / estimatedLength) * 100, 100);
-                        
+
                         // Check milestones if available
                         if (milestones && milestones.length > 0) {
                           const totalMilestones = milestones.length;
-                          const completedMilestones = milestones.filter((m: any) => 
+                          const completedMilestones = milestones.filter((m: any) =>
                             m.status === 'completed' || m.completed === true
                           ).length;
                           const milestoneProgress = (completedMilestones / totalMilestones) * 100;
-                          
+
                           // Only show 100% if all milestones are complete AND cycle is still active
                           if (milestoneProgress >= 100) {
                             const allMilestonesComplete = completedMilestones === totalMilestones;
@@ -2607,11 +2607,11 @@ export default function Tracking() {
                               return Math.min(milestoneProgress, 99);
                             }
                           }
-                          
+
                           // Use milestone progress if available, otherwise day-based
                           return Math.min(milestoneProgress, isCycleEnded ? 99 : 100);
                         }
-                        
+
                         // Fallback to day-based progress, but cap at 99% if cycle is ended
                         return isCycleEnded ? Math.min(dayBasedProgress, 99) : dayBasedProgress;
                       })()}
@@ -2629,7 +2629,7 @@ export default function Tracking() {
                           {currentPhase.stage.name}
                         </h4>
                         {/* Source indicator */}
-                        <div className="flex items-center space-x-1">
+                        {/* <div className="flex items-center space-x-1">
                           {currentPhase.source === 'current_milestone' && (
                             <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full" title="Based on current milestone">
                               Current
@@ -2645,14 +2645,21 @@ export default function Tracking() {
                               Estimated
                             </span>
                           )}
-                        </div>
+                        </div> */}
                       </div>
                       {currentPhase.stage.description && (
-                        <p className="text-sm text-muted-foreground mb-3" data-testid="phase-description-tracking">
-                          {currentPhase.stage.description}
-                        </p>
+                        <div className="mb-3">
+                          <ul className="text-sm text-muted-foreground space-y-1" data-testid="phase-description-tracking">
+                            {currentPhase.stage.description.split('\n').filter(line => line.trim()).map((line, index) => (
+                              <li key={index} className="flex items-start space-x-2">
+                                <span className="text-primary mt-1 text-xs">•</span>
+                                <span>{line.trim()}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
-                      
+
                       {/* Additional context for fallback scenarios */}
                       {currentPhase.source === 'fallback_milestone' && currentPhase.fallbackMilestone && (
                         <p className="text-xs text-muted-foreground mb-2 italic">
@@ -2664,9 +2671,9 @@ export default function Tracking() {
                           Stage information pending - continue following your treatment plan
                         </p>
                       )}
-                      
+
                       {/* Stage Details */}
-                      {currentStageDetails && (
+                      {/* {currentStageDetails && (
                         <div className="mb-3">
                           <h5 className="font-medium text-foreground mb-2 flex items-center space-x-2 text-sm">
                             <ClipboardList size={14} className="text-sky-500" />
@@ -2676,8 +2683,8 @@ export default function Tracking() {
                             {currentStageDetails}
                           </div>
                         </div>
-                      )}
-                      
+                      )} */}
+
                       {currentPhase.tips && currentPhase.tips.length > 0 && (
                         <div className="space-y-1.5">
                           {currentPhase.tips.slice(0, 3).map((tip, index) => (
@@ -2715,20 +2722,20 @@ export default function Tracking() {
 
                   {/* Action Buttons */}
                   <div className="flex gap-2">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="flex-1 text-xs px-2" 
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 text-xs px-2"
                       onClick={() => setShowMilestoneForm(!showMilestoneForm)}
                       data-testid="button-add-milestone"
                     >
                       <Plus size={14} className="mr-1 flex-shrink-0" />
                       <span>Add</span>
                     </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="flex-1 text-xs px-2" 
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 text-xs px-2"
                       onClick={() => setShowCycleActions(!showCycleActions)}
                       data-testid="button-manage-cycle"
                     >
@@ -2789,7 +2796,7 @@ export default function Tracking() {
                           )}
                         </div>
                       </div>
-                      
+
                       <div>
                         <Label className="text-sm font-medium text-foreground">Notes (optional)</Label>
                         <Textarea
@@ -2801,21 +2808,21 @@ export default function Tracking() {
                           data-testid="textarea-milestone-notes"
                         />
                       </div>
-                      
+
                       <div className="flex gap-2 pt-2">
-                        <Button 
-                          className="flex-1 text-xs sm:text-sm px-3" 
+                        <Button
+                          className="flex-1 text-xs sm:text-sm px-3"
                           onClick={editingMilestone?.isNew ? handleSaveMilestone : handleUpdateMilestone}
                           disabled={saveMilestoneMutation.isPending || updateMilestoneMutation.isPending}
                         >
-                          {editingMilestone?.isNew 
+                          {editingMilestone?.isNew
                             ? (saveMilestoneMutation.isPending ? "Saving..." : "Save")
                             : (updateMilestoneMutation.isPending ? "Updating..." : "Update")
                           }
                         </Button>
-                        <Button 
-                          variant="outline" 
-                          className="flex-1 text-xs sm:text-sm px-3" 
+                        <Button
+                          variant="outline"
+                          className="flex-1 text-xs sm:text-sm px-3"
                           onClick={() => setShowEditDialog(false)}
                         >
                           Cancel
@@ -2852,7 +2859,7 @@ export default function Tracking() {
                             </p>
                           </div>
                         )}
-                        
+
                         {/* Medical Details */}
                         {selectedMilestoneDetails.medicalDetails && (
                           <div className="space-y-2">
@@ -2865,7 +2872,7 @@ export default function Tracking() {
                             </p>
                           </div>
                         )}
-                        
+
                         {/* Patient Insights */}
                         <div className="space-y-2">
                           <div className="flex items-center space-x-2">
@@ -2876,7 +2883,7 @@ export default function Tracking() {
                             {selectedMilestoneDetails.patientInsights}
                           </p>
                         </div>
-                        
+
                         {/* Tips */}
                         {selectedMilestoneDetails.tips && selectedMilestoneDetails.tips.length > 0 && (
                           <div className="space-y-2">
@@ -3014,7 +3021,7 @@ export default function Tracking() {
                   </DialogContent>
                 </Dialog>
 
-                
+
                 {/* Add Milestone Form */}
                 {showMilestoneForm && (
                   <Card className="rounded-2xl p-6 shadow-sm border-primary/20">
@@ -3022,16 +3029,16 @@ export default function Tracking() {
                       <h3 className="font-semibold text-foreground" data-testid="add-milestone-title">
                         Add Milestone
                       </h3>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => setShowMilestoneForm(false)}
                         data-testid="button-close-milestone-form"
                       >
                         <X size={16} />
                       </Button>
                     </div>
-                    
+
                     <div className="space-y-4">
                       <div>
                         <Label htmlFor="milestone-type" className="text-sm font-medium text-foreground">
@@ -3050,7 +3057,7 @@ export default function Tracking() {
                           </SelectContent>
                         </Select>
                       </div>
-                      
+
                       <div>
                         <Label htmlFor="milestone-date" className="text-sm font-medium text-foreground">
                           Date <span className="text-red-500">*</span>
@@ -3064,7 +3071,7 @@ export default function Tracking() {
                           data-testid="input-milestone-date"
                         />
                       </div>
-                      
+
                       <div>
                         <Label htmlFor="milestone-notes" className="text-sm font-medium text-foreground">
                           Notes (optional)
@@ -3079,19 +3086,19 @@ export default function Tracking() {
                           data-testid="textarea-milestone-notes"
                         />
                       </div>
-                      
+
                       <div className="flex gap-2">
-                        <Button 
-                          className="flex-1 text-xs sm:text-sm px-3" 
+                        <Button
+                          className="flex-1 text-xs sm:text-sm px-3"
                           onClick={handleSaveMilestone}
                           disabled={saveMilestoneMutation.isPending}
                           data-testid="button-save-milestone"
                         >
                           {saveMilestoneMutation.isPending ? "Saving..." : "Save"}
                         </Button>
-                        <Button 
-                          variant="outline" 
-                          className="flex-1 text-xs sm:text-sm px-3" 
+                        <Button
+                          variant="outline"
+                          className="flex-1 text-xs sm:text-sm px-3"
                           onClick={() => setShowMilestoneForm(false)}
                           data-testid="button-cancel-milestone"
                         >
@@ -3109,16 +3116,16 @@ export default function Tracking() {
                       <h3 className="font-semibold text-foreground" data-testid="cycle-actions-title">
                         Cycle Management
                       </h3>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => setShowCycleActions(false)}
                         data-testid="button-close-cycle-actions"
                       >
                         <X size={16} />
                       </Button>
                     </div>
-                    
+
                     <div className="space-y-4">
                       <div className="p-4 bg-muted/30 rounded-xl">
                         <h4 className="font-medium text-foreground mb-2" data-testid="finish-cycle-title">
@@ -3127,8 +3134,8 @@ export default function Tracking() {
                         <p className="text-sm text-muted-foreground mb-4">
                           Mark this cycle as completed
                         </p>
-                        <Button 
-                          size="sm" 
+                        <Button
+                          size="sm"
                           className="bg-green-600 hover:bg-green-700 text-white w-full"
                           onClick={() => handleFinishCycle('completed')}
                           disabled={finishCycleMutation.isPending}
@@ -3137,7 +3144,7 @@ export default function Tracking() {
                           {finishCycleMutation.isPending ? "Completing..." : "Complete Cycle"}
                         </Button>
                       </div>
-                      
+
                       <div className="p-4 bg-red-50 dark:bg-red-950/20 rounded-xl">
                         <h4 className="font-medium text-foreground mb-2" data-testid="cancel-cycle-title">
                           Cancel Cycle
@@ -3145,9 +3152,9 @@ export default function Tracking() {
                         <p className="text-sm text-muted-foreground mb-4">
                           Cancel this cycle if treatment was discontinued
                         </p>
-                        <Button 
-                          size="sm" 
-                          variant="outline" 
+                        <Button
+                          size="sm"
+                          variant="outline"
                           className="border-red-200 text-red-600 hover:bg-red-50 w-full"
                           onClick={handleCancelCycle}
                           disabled={finishCycleMutation.isPending}
@@ -3184,9 +3191,9 @@ export default function Tracking() {
                             <Download size={16} className="mr-2" />
                             {downloadingFormat === "pdf" ? "Preparing..." : "Download PDF"}
                           </Button>
-                        <Button 
-                          size="sm" 
-                          variant="outline" 
+                          <Button
+                            size="sm"
+                            variant="outline"
                             onClick={() => handleDownloadSummary("csv", activeCycle)}
                             disabled={downloadingFormat === "csv"}
                             data-testid="button-download-summary-csv"
@@ -3196,7 +3203,7 @@ export default function Tracking() {
                           <Button
                             size="sm"
                             variant="ghost"
-                          onClick={handleGenerateSummary}
+                            onClick={handleGenerateSummary}
                             data-testid="button-open-summary-window"
                           >
                             Open in browser
@@ -3206,10 +3213,10 @@ export default function Tracking() {
                             variant="ghost"
                             onClick={() => handleCopySummaryLink(activeCycle)}
                             data-testid="button-copy-summary-link"
-                        >
+                          >
                             <Copy size={16} className="mr-2" />
                             Copy link
-                        </Button>
+                          </Button>
                         </div>
                       </div>
                     </div>
@@ -3238,21 +3245,21 @@ export default function Tracking() {
                           return normalized;
                         }
                         if (milestone.completed === false) return "in-progress";
-                        if (milestone.completed === true) return "completed"; 
+                        if (milestone.completed === true) return "completed";
                         return "pending"; // default to pending instead of in-progress
                       };
-                      
+
                       const displayStatus = getDisplayStatus(milestone);
                       const statusLabels = {
                         "in-progress": "In Progress",
-                        "completed": "Completed", 
+                        "completed": "Completed",
                         "cancelled": "Cancelled",
                         "pending": "Pending"
                       };
-                      
+
                       return (
-                        <div 
-                          key={milestone.id} 
+                        <div
+                          key={milestone.id}
                           className="p-5 border border-border rounded-xl cursor-pointer hover:bg-muted/30 hover:shadow-md transition-all flex flex-col gap-4 shadow-sm bg-card"
                           onClick={() => {
                             setEditingMilestone(milestone);
@@ -3299,19 +3306,19 @@ export default function Tracking() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-3 text-xs"
-                                onClick={(e) => {
-                                  e.stopPropagation();
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-3 text-xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 handleViewMilestoneDetails(milestone);
-                                }}
-                              >
-                                <Info size={12} className="mr-1.5" />
-                                Details
-                              </Button>
-                            </div>
+                              }}
+                            >
+                              <Info size={12} className="mr-1.5" />
+                              Details
+                            </Button>
+                          </div>
 
                           <div className="pt-4 border-t border-dashed border-border/60 flex items-center gap-2.5 text-sm">
                             <div
@@ -3413,10 +3420,10 @@ export default function Tracking() {
                 <Card className="rounded-2xl p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center space-x-3">
-                    <CalendarIcon className="text-primary" size={20} />
-                    <h3 className="font-semibold text-foreground" data-testid="upcoming-events-title">
+                      <CalendarIcon className="text-primary" size={20} />
+                      <h3 className="font-semibold text-foreground" data-testid="upcoming-events-title">
                         Upcoming Reminders
-                    </h3>
+                      </h3>
                     </div>
                     <Button variant="ghost" size="sm" className="text-xs" onClick={handleViewAllEvents}>
                       View all
@@ -3432,27 +3439,27 @@ export default function Tracking() {
                             key={reminder.id}
                             className="flex items-start justify-between gap-3 p-3 border border-border rounded-xl"
                           >
-                          <div>
+                            <div>
                               <h4 className="font-medium text-foreground text-sm">
                                 {reminder.title}
-                            </h4>
+                              </h4>
                               {reminder.subtitle && (
-                            <p className="text-xs text-muted-foreground">
+                                <p className="text-xs text-muted-foreground">
                                   {reminder.subtitle}
-                            </p>
+                                </p>
                               )}
                               <p className="text-xs text-muted-foreground/80 mt-1">
                                 {formatReminderDateTime(reminder.date)}
                                 {reminder.location ? ` • ${reminder.location}` : ""}
-                            </p>
-                          </div>
+                              </p>
+                            </div>
                             <Badge
                               variant="outline"
                               className={`text-xs ${statusMeta.className}`}
                             >
                               {statusMeta.label}
-                          </Badge>
-                        </div>
+                            </Badge>
+                          </div>
                         );
                       })
                     ) : (
@@ -3571,10 +3578,10 @@ export default function Tracking() {
                     </p>
                   </div>
                 </div>
-                
+
                 <div className="space-y-3">
                   {completedOrCancelledCycles.map((cycle) => (
-                    <div 
+                    <div
                       key={cycle.id}
                       className="p-4 border border-border rounded-xl bg-muted/30 hover:bg-muted/50 transition-colors relative"
                     >
@@ -3593,7 +3600,7 @@ export default function Tracking() {
                             <p className="text-sm font-medium text-foreground">
                               {cycleTypes.find((ct: any) => ct.id === cycle.type)?.label || cycle.type}
                             </p>
-                            <Badge 
+                            <Badge
                               variant={cycle.status === 'completed' ? 'default' : 'destructive'}
                               className="text-xs shrink-0"
                             >
@@ -3601,15 +3608,15 @@ export default function Tracking() {
                             </Badge>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Started {formatDisplayDate(cycle.startDate)} • 
-                            {cycle.endDate ? ` Ended ${formatDisplayDate(cycle.endDate)}` : 
-                             cycle.updatedAt ? ` Updated ${formatDisplayDate(cycle.updatedAt)}` : ''}
+                            Started {formatDisplayDate(cycle.startDate)} •
+                            {cycle.endDate ? ` Ended ${formatDisplayDate(cycle.endDate)}` :
+                              cycle.updatedAt ? ` Updated ${formatDisplayDate(cycle.updatedAt)}` : ''}
                           </p>
                         </div>
                         <div className="flex flex-wrap gap-2 w-full">
-                          <Button 
-                            size="sm" 
-                            variant="secondary" 
+                          <Button
+                            size="sm"
+                            variant="secondary"
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
@@ -3651,7 +3658,7 @@ export default function Tracking() {
               </Card>
             )}
           </TabsContent>
-          
+
           {/* Medications Tab */}
           <TabsContent value="meds" className="mt-6 space-y-3">
             <Card className="rounded-2xl p-6 shadow-sm overflow-hidden">
@@ -3662,9 +3669,9 @@ export default function Tracking() {
                     Today's Medications
                   </h3>
                 </div>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   data-testid="button-add-medication"
                   onClick={() => setShowAddMedication(true)}
                   className="flex-shrink-0 whitespace-nowrap"
@@ -3674,7 +3681,7 @@ export default function Tracking() {
                   <span className="sm:hidden">Add</span>
                 </Button>
               </div>
-              
+
               {todaysMedications.length === 0 ? (
                 <div className="text-center py-8">
                   <p className="text-muted-foreground" data-testid="no-medications">
@@ -3722,9 +3729,9 @@ export default function Tracking() {
                             </div>
                           </div>
                         </div>
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
+                        <Button
+                          variant="outline"
+                          size="sm"
                           data-testid={`button-log-${medication.id}`}
                           onClick={() => {
                             setLoggingMedication(medication);
@@ -3736,7 +3743,7 @@ export default function Tracking() {
                           Log Dose
                         </Button>
                       </div>
-                      
+
                       <div>
                         <Label className="text-xs font-medium text-muted-foreground">
                           Notes (optional)
@@ -3753,7 +3760,7 @@ export default function Tracking() {
                 </div>
               )}
             </Card>
-            
+
             {/* Medication History */}
             <Card className="rounded-2xl p-6 shadow-sm">
               <div className="flex items-center space-x-3 mb-4">
@@ -3765,7 +3772,7 @@ export default function Tracking() {
               <p className="text-sm text-muted-foreground mb-4" data-testid="medication-history-subtitle">
                 What's been taken to date this cycle
               </p>
-              
+
               {medications.length === 0 ? (
                 <div className="text-center py-8">
                   <p className="text-muted-foreground" data-testid="no-medication-history">
@@ -3838,22 +3845,22 @@ export default function Tracking() {
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
                             Started: {(() => {
-                              const startDateStr = medication.startDate instanceof Date 
+                              const startDateStr = medication.startDate instanceof Date
                                 ? medication.startDate.toISOString().split('T')[0]
                                 : medication.startDate;
                               const startDate = new Date(startDateStr + 'T00:00:00');
                               return startDate.toLocaleDateString('en-AU');
                             })()}
                             {medication.endDate && (() => {
-                              const endDateStr = medication.endDate instanceof Date 
+                              const endDateStr = medication.endDate instanceof Date
                                 ? medication.endDate.toISOString().split('T')[0]
                                 : medication.endDate;
                               const endDate = new Date(endDateStr + 'T00:00:00');
-                              const startDateStr = medication.startDate instanceof Date 
+                              const startDateStr = medication.startDate instanceof Date
                                 ? medication.startDate.toISOString().split('T')[0]
                                 : medication.startDate;
                               const startDate = new Date(startDateStr + 'T00:00:00');
-                              
+
                               // Validate: end date should not be before start date
                               if (endDate < startDate) {
                                 console.warn(`[Medication History] ${medication.name}: End date (${endDateStr}) is before start date (${startDateStr})`);
@@ -3878,36 +3885,36 @@ export default function Tracking() {
                           </Button>
                         )}
                       </div>
-                      
+
                       <div className="bg-muted rounded-lg p-3 mt-3">
                         {(() => {
                           // Calculate dots based on frequency
-                          const dotsPerDay = medication.frequency === 'daily' ? 1 
+                          const dotsPerDay = medication.frequency === 'daily' ? 1
                             : medication.frequency === 'twice-daily' ? 2
-                            : medication.frequency === 'three-times' ? 3
-                            : 1;
+                              : medication.frequency === 'three-times' ? 3
+                                : 1;
                           const totalDots = 14 * dotsPerDay;
-                          
+
                           // Get medication start date
-                          const startDateStr = medication.startDate instanceof Date 
+                          const startDateStr = medication.startDate instanceof Date
                             ? medication.startDate.toISOString().split('T')[0]
                             : medication.startDate;
                           const startDate = new Date(startDateStr + 'T00:00:00');
-                          
+
                           // Get logs for this medication
                           const medLogs = medicationLogs.filter(log => log.medicationId === medication.id);
-                          
+
                           // Create a map of dates to logged doses
                           const loggedDosesByDate = new Map<string, number>();
                           medLogs.forEach(log => {
-                            const logDate = log.date instanceof Date 
+                            const logDate = log.date instanceof Date
                               ? log.date.toISOString().split('T')[0]
                               : log.date;
                             if (log.taken) {
                               loggedDosesByDate.set(logDate, (loggedDosesByDate.get(logDate) || 0) + 1);
                             }
                           });
-                          
+
                           // Generate dots for 14 days
                           const dots = [];
                           for (let day = 0; day < 14; day++) {
@@ -3915,7 +3922,7 @@ export default function Tracking() {
                             currentDate.setDate(currentDate.getDate() + day);
                             const dateStr = currentDate.toISOString().split('T')[0];
                             const loggedCount = loggedDosesByDate.get(dateStr) || 0;
-                            
+
                             // Check if medication should be taken on this day based on frequency
                             const shouldTake = (() => {
                               switch (medication.frequency) {
@@ -3933,23 +3940,23 @@ export default function Tracking() {
                                   return true;
                               }
                             })();
-                            
+
                             // Check if date is within medication range
-                            const endDateStr = medication.endDate 
-                              ? (medication.endDate instanceof Date 
-                                  ? medication.endDate.toISOString().split('T')[0]
-                                  : medication.endDate)
+                            const endDateStr = medication.endDate
+                              ? (medication.endDate instanceof Date
+                                ? medication.endDate.toISOString().split('T')[0]
+                                : medication.endDate)
                               : null;
                             let endDate = endDateStr ? new Date(endDateStr + 'T00:00:00') : null;
-                            
+
                             // Validate end date - if it's before start date, ignore it
                             if (endDate && endDate < startDate) {
                               console.warn(`[Medication Tracker] ${medication.name}: End date (${endDateStr}) is before start date (${startDateStr}), ignoring end date`);
                               endDate = null;
                             }
-                            
+
                             const isWithinRange = currentDate >= startDate && (!endDate || currentDate <= endDate);
-                            
+
                             // Create dots for this day - always create dots even if not scheduled
                             for (let dose = 0; dose < dotsPerDay; dose++) {
                               const isLogged = shouldTake && isWithinRange && loggedCount > dose;
@@ -3961,7 +3968,7 @@ export default function Tracking() {
                               });
                             }
                           }
-                          
+
                           // Organize dots by day for better display
                           // For multiple doses per day, stack them vertically
                           const dotsByDay = new Map<number, typeof dots>();
@@ -3971,27 +3978,26 @@ export default function Tracking() {
                             }
                             dotsByDay.get(dot.day)!.push(dot);
                           });
-                          
+
                           return (
                             <>
                               <div className="grid grid-cols-14 gap-1" style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}>
                                 {Array.from({ length: 14 }, (_, dayIndex) => {
                                   const day = dayIndex + 1;
                                   const dayDots = dotsByDay.get(day) || [];
-                                  
+
                                   return (
                                     <div key={day} className="flex flex-col gap-0.5 items-center">
                                       {dayDots.length > 0 ? (
                                         dayDots.map((dot, doseIndex) => (
                                           <div
                                             key={`${dot.day}-${dot.dose}`}
-                                            className={`w-4 h-4 rounded-sm flex-shrink-0 ${
-                                              dot.isLogged 
-                                                ? 'bg-primary' 
-                                                : dot.shouldTake 
-                                                  ? 'bg-muted-foreground/20 border border-border' 
-                                                  : 'bg-transparent'
-                                            }`}
+                                            className={`w-4 h-4 rounded-sm flex-shrink-0 ${dot.isLogged
+                                              ? 'bg-primary'
+                                              : dot.shouldTake
+                                                ? 'bg-muted-foreground/20 border border-border'
+                                                : 'bg-transparent'
+                                              }`}
                                             title={`Day ${dot.day}, Dose ${dot.dose}: ${dot.isLogged ? 'Taken' : dot.shouldTake ? 'Not taken' : 'Not scheduled'}`}
                                             data-testid={`dose-day-${medication.id}-${dot.day}-${dot.dose}`}
                                           />
@@ -4012,7 +4018,7 @@ export default function Tracking() {
                           );
                         })()}
                       </div>
-                      
+
                       {/* Logged Doses History */}
                       {(() => {
                         const medLogs = medicationLogs
@@ -4022,11 +4028,11 @@ export default function Tracking() {
                             const dateB = b.date instanceof Date ? b.date : new Date(b.date);
                             return dateB.getTime() - dateA.getTime(); // Most recent first
                           });
-                        
+
                         if (medLogs.length === 0) {
                           return null;
                         }
-                        
+
                         return (
                           <div className="mt-4 pt-4 border-t border-border">
                             <h5 className="text-sm font-medium text-foreground mb-3">
@@ -4034,16 +4040,16 @@ export default function Tracking() {
                             </h5>
                             <div className="space-y-2 max-h-48 overflow-y-auto">
                               {medLogs.map((log) => {
-                                const logDate = log.date instanceof Date 
-                                  ? log.date 
+                                const logDate = log.date instanceof Date
+                                  ? log.date
                                   : new Date(log.date);
-                                const takenAt = log.takenAt 
+                                const takenAt = log.takenAt
                                   ? (log.takenAt instanceof Date ? log.takenAt : new Date(log.takenAt))
                                   : null;
-                                
+
                                 return (
-                                  <div 
-                                    key={log.id} 
+                                  <div
+                                    key={log.id}
                                     className="flex items-start justify-between p-2 bg-muted/50 rounded-lg text-sm"
                                   >
                                     <div className="flex-1">
@@ -4083,7 +4089,7 @@ export default function Tracking() {
                 </div>
               )}
             </Card>
-            
+
             {/* Add Medication Dialog */}
             <Dialog open={showAddMedication} onOpenChange={setShowAddMedication}>
               <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -4093,7 +4099,7 @@ export default function Tracking() {
                   </DialogTitle>
                   <div className="sr-only">Search and add medications to your treatment plan</div>
                 </DialogHeader>
-                
+
                 <div className="space-y-6 py-4">
                   {/* Search and Filter Section */}
                   <div className="space-y-4">
@@ -4109,7 +4115,7 @@ export default function Tracking() {
                         data-testid="medication-search"
                       />
                     </div>
-                    
+
                     <div>
                       <Label className="text-sm font-medium text-foreground">
                         Filter by Type
@@ -4141,7 +4147,7 @@ export default function Tracking() {
                         </span>
                       )}
                     </Label>
-                    
+
                     {isLoadingMedications ? (
                       <div className="text-center py-8 text-muted-foreground">
                         <p>Loading medications...</p>
@@ -4189,24 +4195,24 @@ export default function Tracking() {
                     ) : (
                       <div className="space-y-2">
                         {filteredMedications.map((medication, index) => (
-                          <div 
+                          <div
                             key={index}
                             className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted/30 transition-colors"
                           >
-                            <div 
+                            <div
                               className="flex-1 cursor-pointer"
                               onClick={async (e) => {
                                 // Prevent triggering when clicking the + button
                                 if ((e.target as HTMLElement).closest('button')) {
                                   return;
                                 }
-                                
+
                                 // Show medication info when clicking on the card (using ID)
                                 try {
                                   const info = await getMedicationInfoById(medication.id);
-                                    if (info) {
-                                      setSelectedMedicationInfo(info);
-                                      setShowMedicationInfo(true);
+                                  if (info) {
+                                    setSelectedMedicationInfo(info);
+                                    setShowMedicationInfo(true);
                                   } else {
                                     toast({
                                       title: "Medication not found",
@@ -4229,7 +4235,7 @@ export default function Tracking() {
                                 <h4 className="font-medium text-foreground" data-testid={`med-option-${medication.name}`}>
                                   {medication.name}
                                 </h4>
-                                  <Info size={14} className="text-muted-foreground" />
+                                <Info size={14} className="text-muted-foreground" />
                               </div>
                               <div className="flex items-center space-x-2 text-sm text-muted-foreground mt-1">
                                 <Badge variant="outline" className="text-xs">
@@ -4248,10 +4254,10 @@ export default function Tracking() {
                                 // Directly open the medication form
                                 setTimeout(() => {
                                   setSelectedMedication(medication.name);
-                                setMedicationDosage("");
-                                setMedicationTime("");
-                                setMedicationFrequency("");
-                                setMedicationReminder(false);
+                                  setMedicationDosage("");
+                                  setMedicationTime("");
+                                  setMedicationFrequency("");
+                                  setMedicationReminder(false);
                                 }, 100);
                               }}
                               data-testid={`add-${medication.name}`}
@@ -4295,8 +4301,8 @@ export default function Tracking() {
             </Dialog>
 
             {/* Medication Information Dialog */}
-            <Dialog 
-              open={showMedicationInfo} 
+            <Dialog
+              open={showMedicationInfo}
               onOpenChange={(open) => {
                 setShowMedicationInfo(open);
                 // When dialog closes, clear the selected medication info
@@ -4318,7 +4324,7 @@ export default function Tracking() {
                         </Badge>
                       </div>
                     </DialogHeader>
-                    
+
                     <div className="space-y-6 py-4">
                       {/* Generic Name */}
                       <div>
@@ -4451,7 +4457,7 @@ export default function Tracking() {
                       {/* Important Note */}
                       <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
                         <p className="text-xs text-amber-900">
-                          <strong>Important:</strong> Always follow your doctor's specific instructions. 
+                          <strong>Important:</strong> Always follow your doctor's specific instructions.
                           If you experience severe side effects or have concerns, contact your clinic immediately.
                         </p>
                       </div>
@@ -4470,7 +4476,7 @@ export default function Tracking() {
                     Add information for "{newMedicationInfo.name || "this medication"}" to help other users.
                   </p>
                 </DialogHeader>
-                
+
                 <div className="space-y-4 py-4">
                   <div>
                     <Label>Medication Name *</Label>
@@ -4480,7 +4486,7 @@ export default function Tracking() {
                       placeholder="e.g., Gonal-F"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Generic Name *</Label>
                     <Input
@@ -4489,7 +4495,7 @@ export default function Tracking() {
                       placeholder="e.g., Follitropin alfa"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Class *</Label>
                     <Input
@@ -4498,7 +4504,7 @@ export default function Tracking() {
                       placeholder="e.g., Recombinant FSH"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Purpose *</Label>
                     <Textarea
@@ -4507,7 +4513,7 @@ export default function Tracking() {
                       placeholder="What is this medication used for?"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Route *</Label>
                     <Input
@@ -4516,7 +4522,7 @@ export default function Tracking() {
                       placeholder="e.g., Subcutaneous injection (pen)"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Timing/Dosing *</Label>
                     <Textarea
@@ -4525,31 +4531,31 @@ export default function Tracking() {
                       placeholder="e.g., Daily doses (e.g., 75–300 IU) from stimulation start"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Common Side Effects (one per line)</Label>
                     <Textarea
                       value={newMedicationInfo.commonSideEffects.join("\n")}
-                      onChange={(e) => setNewMedicationInfo(prev => ({ 
-                        ...prev, 
-                        commonSideEffects: e.target.value.split("\n").filter(s => s.trim()) 
+                      onChange={(e) => setNewMedicationInfo(prev => ({
+                        ...prev,
+                        commonSideEffects: e.target.value.split("\n").filter(s => s.trim())
                       }))}
                       placeholder="Bloating&#10;Breast tenderness&#10;Injection site bruising"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Serious Side Effects (one per line)</Label>
                     <Textarea
                       value={newMedicationInfo.seriousSideEffects.join("\n")}
-                      onChange={(e) => setNewMedicationInfo(prev => ({ 
-                        ...prev, 
-                        seriousSideEffects: e.target.value.split("\n").filter(s => s.trim()) 
+                      onChange={(e) => setNewMedicationInfo(prev => ({
+                        ...prev,
+                        seriousSideEffects: e.target.value.split("\n").filter(s => s.trim())
                       }))}
                       placeholder="OHSS (abdominal pain, rapid weight gain, breathlessness)&#10;Allergic reaction"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Monitoring Notes</Label>
                     <Textarea
@@ -4558,7 +4564,7 @@ export default function Tracking() {
                       placeholder="What should be monitored while taking this medication?"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Patient Notes</Label>
                     <Textarea
@@ -4567,7 +4573,7 @@ export default function Tracking() {
                       placeholder="Helpful tips for patients"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Reference</Label>
                     <Input
@@ -4576,7 +4582,7 @@ export default function Tracking() {
                       placeholder="e.g., TGA product info / clinic leaflets"
                     />
                   </div>
-                  
+
                   <div>
                     <Label>Video Link (optional)</Label>
                     <Input
@@ -4586,13 +4592,13 @@ export default function Tracking() {
                       type="url"
                     />
                   </div>
-                  
+
                   <div className="flex gap-2 pt-4">
                     <Button
                       className="flex-1"
                       onClick={async () => {
-                        if (!newMedicationInfo.name || !newMedicationInfo.generic || !newMedicationInfo.class || 
-                            !newMedicationInfo.purpose || !newMedicationInfo.route || !newMedicationInfo.timing) {
+                        if (!newMedicationInfo.name || !newMedicationInfo.generic || !newMedicationInfo.class ||
+                          !newMedicationInfo.purpose || !newMedicationInfo.route || !newMedicationInfo.timing) {
                           toast({
                             title: "Missing required fields",
                             description: "Please fill in all required fields (marked with *)",
@@ -4600,7 +4606,7 @@ export default function Tracking() {
                           });
                           return;
                         }
-                        
+
                         try {
                           const created = await createMedicationInfo(newMedicationInfo);
                           if (created) {
@@ -4680,7 +4686,7 @@ export default function Tracking() {
                   </DialogTitle>
                   <div className="sr-only">Configure medication dosage, timing, and reminder settings</div>
                 </DialogHeader>
-                
+
                 <div className="space-y-4 py-4">
                   {selectedMedication === "Custom" && (
                     <div>
@@ -4696,7 +4702,7 @@ export default function Tracking() {
                       />
                     </div>
                   )}
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Dosage & Instructions
@@ -4709,7 +4715,7 @@ export default function Tracking() {
                       data-testid="medication-dosage"
                     />
                   </div>
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Time to Take
@@ -4722,7 +4728,7 @@ export default function Tracking() {
                       data-testid="medication-time"
                     />
                   </div>
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Frequency
@@ -4742,7 +4748,7 @@ export default function Tracking() {
                       </SelectContent>
                     </Select>
                   </div>
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Start Date
@@ -4768,7 +4774,7 @@ export default function Tracking() {
                       </PopoverContent>
                     </Popover>
                   </div>
-                  
+
                   <div className="flex items-center space-x-2">
                     <input
                       type="checkbox"
@@ -4782,9 +4788,9 @@ export default function Tracking() {
                       Set reminder notifications
                     </Label>
                   </div>
-                  
+
                   <div className="flex gap-2 pt-4">
-                    <Button 
+                    <Button
                       className="flex-1 text-xs sm:text-sm px-3"
                       disabled={!medicationDosage || !medicationTime || !medicationFrequency || addMedicationMutation.isPending}
                       onClick={handleAddMedication}
@@ -4792,8 +4798,8 @@ export default function Tracking() {
                     >
                       {addMedicationMutation.isPending ? "Adding..." : "Add"}
                     </Button>
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex-1 text-xs sm:text-sm px-3"
                       onClick={() => {
                         setSelectedMedication("");
@@ -4820,7 +4826,7 @@ export default function Tracking() {
                   </DialogTitle>
                   <div className="sr-only">Record that you have taken a medication dose</div>
                 </DialogHeader>
-                
+
                 <div className="space-y-4 py-4">
                   {loggingMedication && (
                     <div className="mb-4">
@@ -4831,7 +4837,7 @@ export default function Tracking() {
                       <p className="text-sm text-muted-foreground">{loggingMedication.dosage}</p>
                     </div>
                   )}
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Date Taken <span className="text-destructive">*</span>
@@ -4868,7 +4874,7 @@ export default function Tracking() {
                       Select the date when you took this dose
                     </p>
                   </div>
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Notes (optional)
@@ -4882,9 +4888,9 @@ export default function Tracking() {
                       data-testid="log-dose-notes"
                     />
                   </div>
-                  
+
                   <div className="flex space-x-2 pt-4">
-                    <Button 
+                    <Button
                       className="flex-1"
                       onClick={handleLogDose}
                       disabled={logDoseMutation.isPending}
@@ -4892,8 +4898,8 @@ export default function Tracking() {
                     >
                       {logDoseMutation.isPending ? "Logging..." : "Log Dose"}
                     </Button>
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex-1"
                       onClick={() => {
                         setShowLogDose(false);
@@ -4919,7 +4925,7 @@ export default function Tracking() {
                   </DialogTitle>
                   <div className="sr-only">Set an end date for this medication</div>
                 </DialogHeader>
-                
+
                 <div className="space-y-4 py-4">
                   {endingMedication && (
                     <div className="mb-4">
@@ -4930,7 +4936,7 @@ export default function Tracking() {
                       <p className="text-sm text-muted-foreground">{endingMedication.dosage}</p>
                     </div>
                   )}
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       End Date <span className="text-destructive">*</span>
@@ -4955,15 +4961,15 @@ export default function Tracking() {
                               // Get medication start date (startDate is always a string from API)
                               const startDateStr = String(endingMedication.startDate || '');
                               const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
-                              
+
                               // Get today's date (start of day)
                               const today = new Date();
                               today.setHours(0, 0, 0, 0);
-                              
+
                               // Get selected end date (start of day)
                               const endDate = new Date(date);
                               endDate.setHours(0, 0, 0, 0);
-                              
+
                               // Determine minimum allowed date (start date or today, whichever is later)
                               if (startDate) {
                                 const minDate = startDate > today ? startDate : today;
@@ -4983,31 +4989,31 @@ export default function Tracking() {
                                 });
                                 return;
                               }
-                              
+
                               setMedicationEndDate(date);
                             }
                           }}
                           disabled={(date) => {
                             if (!endingMedication) return false;
-                            
+
                             // Get medication start date (startDate is always a string from API)
                             const startDateStr = String(endingMedication.startDate || '');
                             const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
-                            
+
                             // Get today's date (start of day)
                             const today = new Date();
                             today.setHours(0, 0, 0, 0);
-                            
+
                             // Get date to check (start of day)
                             const checkDate = new Date(date);
                             checkDate.setHours(0, 0, 0, 0);
-                            
+
                             // Disable dates before start date or before today (whichever is later)
                             if (startDate) {
                               const minDate = startDate > today ? startDate : today;
                               return checkDate < minDate;
                             }
-                            
+
                             // If no start date, just disable dates before today
                             return checkDate < today;
                           }}
@@ -5029,9 +5035,9 @@ export default function Tracking() {
                       );
                     })()}
                   </div>
-                  
+
                   <div className="flex space-x-2 pt-4">
-                    <Button 
+                    <Button
                       className="flex-1"
                       onClick={handleEndMedication}
                       disabled={endMedicationMutation.isPending}
@@ -5039,8 +5045,8 @@ export default function Tracking() {
                     >
                       {endMedicationMutation.isPending ? "Saving..." : "Set End Date"}
                     </Button>
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex-1"
                       onClick={() => {
                         setShowEndMedication(false);
@@ -5055,7 +5061,7 @@ export default function Tracking() {
               </DialogContent>
             </Dialog>
           </TabsContent>
-          
+
           {/* Symptoms Tab */}
           <TabsContent value="symptoms" className="mt-6 space-y-3">
             <Card className="rounded-2xl p-6 shadow-sm">
@@ -5065,7 +5071,7 @@ export default function Tracking() {
                   Log Symptoms
                 </h3>
               </div>
-              
+
               <div className="space-y-6">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -5096,7 +5102,7 @@ export default function Tracking() {
                       </SelectContent>
                     </Select>
                   </div>
-                  
+
                   <div>
                     <Label className="text-sm font-medium text-foreground">
                       Date
@@ -5197,7 +5203,7 @@ export default function Tracking() {
                     )}
                   </div>
                 )}
-                
+
                 <div>
                   <Label htmlFor="symptom-notes" className="text-sm font-medium text-foreground">
                     Notes
@@ -5212,9 +5218,9 @@ export default function Tracking() {
                     data-testid="textarea-symptom-notes"
                   />
                 </div>
-                
-                <Button 
-                  className="w-full" 
+
+                <Button
+                  className="w-full"
                   data-testid="button-save-symptoms"
                   disabled={!selectedSymptom || !symptomSeverity || saveSymptomMutation.isPending}
                   onClick={handleSaveSymptom}
@@ -5233,12 +5239,12 @@ export default function Tracking() {
                     Logged Symptoms
                   </h3>
                 </div>
-                
+
                 <div className="space-y-3">
                   {loggedSymptoms.map((symptom) => {
                     // Get all symptoms from schema fields (primary source)
-                    const allSymptoms: Array<{name: string, severity: string, value: number, duration?: string}> = [];
-                    
+                    const allSymptoms: Array<{ name: string, severity: string, value: number, duration?: string }> = [];
+
                     // Add symptoms from schema fields - check ALL fields
                     if (symptom.bloating !== null && symptom.bloating !== undefined) {
                       allSymptoms.push({
@@ -5275,7 +5281,7 @@ export default function Tracking() {
                         value: symptom.moodSwings
                       });
                     }
-                    
+
                     // Debug logging
                     console.log("[Display] Symptom record:", {
                       id: symptom.id,
@@ -5287,36 +5293,36 @@ export default function Tracking() {
                       moodSwings: symptom.moodSwings,
                       allSymptomsCount: allSymptoms.length
                     });
-                    
+
                     // Parse symptoms from notes (for symptoms that don't map to schema fields)
                     const notesLines = symptom.notes?.split('\n\n') || [];
                     const symptomInfos = notesLines.filter(line => line.includes('Symptom:'));
                     const userNotes = notesLines.filter(line => !line.includes('Symptom:')).join('\n\n') || '';
-                    
+
                     // Get existing symptom names from schema fields
                     const existingNames = allSymptoms.map(s => s.name.toLowerCase());
-                    
+
                     // Parse symptoms from notes and add if not already in schema fields
                     symptomInfos.forEach(info => {
                       const symptomMatch = info.match(/Symptom:\s*(.+?)\s*\|/);
                       const severityMatch = info.match(/Severity:\s*(.+?)(?:\s*\||$)/);
                       const durationMatch = info.match(/Duration:\s*(.+?)(?:\s*\||$)/) || info.match(/Appearance:\s*(.+?)(?:\s*\||$)/);
-                      
+
                       if (symptomMatch && severityMatch) {
                         const symptomName = symptomMatch[1];
                         const severity = severityMatch[1];
                         const duration = durationMatch ? durationMatch[1] : undefined;
-                        
+
                         // Only add if not already in schema fields
                         const nameLower = symptomName.toLowerCase();
-                        const isInSchema = existingNames.some(n => 
+                        const isInSchema = existingNames.some(n =>
                           (nameLower.includes('bloating') && n.includes('bloating')) ||
                           (nameLower.includes('fatigue') && n.includes('fatigue')) ||
                           (nameLower.includes('nausea') && n.includes('nausea')) ||
                           (nameLower.includes('headache') && n.includes('headache')) ||
                           (nameLower.includes('mood') && n.includes('mood'))
                         );
-                        
+
                         if (!isInSchema) {
                           allSymptoms.push({
                             name: symptomName,
@@ -5327,30 +5333,30 @@ export default function Tracking() {
                         }
                       }
                     });
-                    
+
                     // Remove duplicates by name (case-insensitive)
-                    const uniqueSymptoms = allSymptoms.filter((s, index, self) => 
+                    const uniqueSymptoms = allSymptoms.filter((s, index, self) =>
                       index === self.findIndex(t => t.name.toLowerCase() === s.name.toLowerCase())
                     );
-                    
+
                     return (
-                      <div 
-                        key={symptom.id} 
+                      <div
+                        key={symptom.id}
                         className="p-4 border border-border rounded-lg bg-muted/30"
                         data-testid={`logged-symptom-${symptom.id}`}
                       >
                         <div className="flex justify-between items-start mb-3">
                           <div className="flex-1">
                             <div className="flex items-center justify-end gap-2 mb-2">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
-                                  onClick={() => setEditingSymptom(symptom)}
-                                  data-testid={`edit-symptom-${symptom.id}`}
-                                >
-                                  <Pencil size={14} />
-                                </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                                onClick={() => setEditingSymptom(symptom)}
+                                data-testid={`edit-symptom-${symptom.id}`}
+                              >
+                                <Pencil size={14} />
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -5413,7 +5419,7 @@ export default function Tracking() {
               </Card>
             )}
           </TabsContent>
-          
+
           {/* Tests Tab */}
           <TabsContent value="events" className="mt-6 space-y-3">
             <Card className="rounded-2xl p-6 shadow-sm">
@@ -5424,9 +5430,9 @@ export default function Tracking() {
                     Test Results
                   </h3>
                 </div>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   data-testid="button-add-test"
                   onClick={() => setShowAddTest(!showAddTest)}
                 >
@@ -5434,7 +5440,7 @@ export default function Tracking() {
                   Add Test
                 </Button>
               </div>
-              
+
               {showAddTest && (
                 <div className="bg-gradient-to-br from-primary/5 to-primary/10 border border-primary/20 rounded-xl p-5 mb-6 shadow-sm">
                   <div className="flex items-center gap-2 mb-5">
@@ -5443,7 +5449,7 @@ export default function Tracking() {
                       Add New Test
                     </h4>
                   </div>
-                  
+
                   <div className="space-y-5">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
@@ -5461,7 +5467,7 @@ export default function Tracking() {
                           </SelectContent>
                         </Select>
                       </div>
-                      
+
                       <div className="space-y-2">
                         <Label className="text-sm font-medium text-foreground">
                           Date <span className="text-red-500">*</span>
@@ -5527,7 +5533,7 @@ export default function Tracking() {
                               data-testid="input-test-name"
                             />
                           </div>
-                          
+
                           <div className="space-y-2">
                             <Label htmlFor="test-value" className="text-sm font-medium text-foreground">
                               Value
@@ -5557,7 +5563,7 @@ export default function Tracking() {
                               data-testid="input-test-unit"
                             />
                           </div>
-                          
+
                           <div className="space-y-2">
                             <Label htmlFor="test-reference" className="text-sm font-medium text-foreground">
                               Reference Range
@@ -5580,11 +5586,11 @@ export default function Tracking() {
                           <Textarea
                             id="test-notes"
                             placeholder={
-                              selectedTestType === 'blood-test' 
-                                ? 'Enter details about your blood test results...' 
-                                : selectedTestType === 'ultrasound' 
-                                ? 'Enter details about your ultrasound findings...' 
-                                : 'Enter details about your test results...'
+                              selectedTestType === 'blood-test'
+                                ? 'Enter details about your blood test results...'
+                                : selectedTestType === 'ultrasound'
+                                  ? 'Enter details about your ultrasound findings...'
+                                  : 'Enter details about your test results...'
                             }
                             value={testNotes}
                             onChange={(e) => setTestNotes(e.target.value)}
@@ -5597,16 +5603,16 @@ export default function Tracking() {
                     )}
 
                     <div className="flex gap-3 pt-2">
-                      <Button 
-                        className="flex-1 h-11 font-medium" 
+                      <Button
+                        className="flex-1 h-11 font-medium"
                         data-testid="button-save-test"
                         disabled={!selectedTestType || saveTestResultMutation.isPending}
                         onClick={handleSaveTest}
                       >
                         {saveTestResultMutation.isPending ? "Saving..." : "Save Test"}
                       </Button>
-                      <Button 
-                        variant="outline" 
+                      <Button
+                        variant="outline"
                         className="flex-1 h-11 font-medium"
                         onClick={() => {
                           setShowAddTest(false);
@@ -5715,7 +5721,7 @@ export default function Tracking() {
                       Update the details of your test result
                     </DialogDescription>
                   </DialogHeader>
-                  
+
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
@@ -5733,7 +5739,7 @@ export default function Tracking() {
                           </SelectContent>
                         </Select>
                       </div>
-                      
+
                       <div className="space-y-2">
                         <Label className="text-sm font-medium text-foreground">
                           Date <span className="text-red-500">*</span>
@@ -5796,7 +5802,7 @@ export default function Tracking() {
                           className="h-11"
                         />
                       </div>
-                      
+
                       <div className="space-y-2">
                         <Label htmlFor="edit-test-value" className="text-sm font-medium text-foreground">
                           Value
@@ -5824,7 +5830,7 @@ export default function Tracking() {
                           className="h-11"
                         />
                       </div>
-                      
+
                       <div className="space-y-2">
                         <Label htmlFor="edit-test-reference" className="text-sm font-medium text-foreground">
                           Reference Range
@@ -5848,11 +5854,11 @@ export default function Tracking() {
                         value={editTestNotes}
                         onChange={(e) => setEditTestNotes(e.target.value)}
                         placeholder={
-                          editTestType === 'blood-test' 
-                                ? 'Enter details about your blood test results...' 
-                                : editTestType === 'ultrasound'
-                            ? 'Enter details about your ultrasound findings...' 
-                            : 'Enter details about your test results...'
+                          editTestType === 'blood-test'
+                            ? 'Enter details about your blood test results...'
+                            : editTestType === 'ultrasound'
+                              ? 'Enter details about your ultrasound findings...'
+                              : 'Enter details about your test results...'
                         }
                         className="min-h-[100px] resize-none"
                         rows={4}
@@ -5860,16 +5866,16 @@ export default function Tracking() {
                     </div>
 
                     <div className="flex gap-3 pt-2">
-                      <Button 
-                        className="flex-1 h-11 font-medium" 
+                      <Button
+                        className="flex-1 h-11 font-medium"
                         data-testid="button-update-test"
                         disabled={!editTestType || updateTestResultMutation.isPending}
                         onClick={handleUpdateTestResult}
                       >
                         {updateTestResultMutation.isPending ? "Updating..." : "Update Test Result"}
                       </Button>
-                      <Button 
-                        variant="outline" 
+                      <Button
+                        variant="outline"
                         className="flex-1 h-11 font-medium"
                         onClick={() => {
                           setEditingTestResult(null);
@@ -5901,9 +5907,9 @@ export default function Tracking() {
                     Upcoming Events
                   </h3>
                 </div>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   data-testid="button-add-event"
                   onClick={() => setShowAddEvent(!showAddEvent)}
                 >
@@ -5911,13 +5917,13 @@ export default function Tracking() {
                   Add Event
                 </Button>
               </div>
-              
+
               {showAddEvent && (
                 <div className="border border-border rounded-xl p-4 mb-6">
                   <h4 className="font-medium text-foreground mb-4" data-testid="add-event-title">
                     Add New Event
                   </h4>
-                  
+
                   <div className="space-y-4">
                     <div>
                       <Label className="text-sm font-medium text-foreground">
@@ -5953,7 +5959,7 @@ export default function Tracking() {
                         data-testid="input-event-title"
                       />
                     </div>
-                    
+
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <Label className="text-sm font-medium text-foreground">
@@ -5983,7 +5989,7 @@ export default function Tracking() {
                           </PopoverContent>
                         </Popover>
                       </div>
-                      
+
                       <div>
                         <Label htmlFor="event-time" className="text-sm font-medium text-foreground">
                           Time
@@ -5998,7 +6004,7 @@ export default function Tracking() {
                         />
                       </div>
                     </div>
-                    
+
                     <div>
                       <Label htmlFor="event-location" className="text-sm font-medium text-foreground">
                         Location
@@ -6029,8 +6035,8 @@ export default function Tracking() {
                     </div>
 
                     <div className="flex space-x-2">
-                      <Button 
-                        className="flex-1" 
+                      <Button
+                        className="flex-1"
                         data-testid="button-save-event"
                         disabled={!eventTitle || !eventDate || !eventTime || (editingEvent ? updateEventMutation.isPending : false)}
                         onClick={async () => {
@@ -6072,8 +6078,8 @@ export default function Tracking() {
                       >
                         {editingEvent ? (updateEventMutation.isPending ? "Updating..." : "Update Event") : "Save Event"}
                       </Button>
-                      <Button 
-                        variant="outline" 
+                      <Button
+                        variant="outline"
                         className="flex-1"
                         onClick={() => {
                           setShowAddEvent(false);
@@ -6575,7 +6581,7 @@ export default function Tracking() {
                     </SelectContent>
                   </Select>
                 </div>
-                
+
                 <div>
                   <Label className="text-sm font-medium text-foreground">
                     Date
@@ -6676,7 +6682,7 @@ export default function Tracking() {
                   )}
                 </div>
               )}
-              
+
               <div>
                 <Label htmlFor="edit-symptom-notes" className="text-sm font-medium text-foreground">
                   Notes
@@ -6691,10 +6697,10 @@ export default function Tracking() {
                   data-testid="edit-textarea-symptom-notes"
                 />
               </div>
-              
+
               <div className="flex justify-end gap-2 pt-4">
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   onClick={() => {
                     setEditingSymptom(null);
                     setEditSymptomType("");
@@ -6760,7 +6766,7 @@ export default function Tracking() {
                         symptomInfo += ` | ${durationLabel}: ${editSymptomDuration}`;
                       }
                       notesParts.push(symptomInfo);
-                      
+
                       if (editSymptomNotes) {
                         notesParts.push(editSymptomNotes);
                       }
@@ -6802,7 +6808,7 @@ export default function Tracking() {
             </DialogTitle>
             <div className="sr-only">Configure medication dosage, timing, and reminder settings</div>
           </DialogHeader>
-          
+
           <div className="space-y-4 py-4">
             <div>
               <Label className="text-sm font-medium text-foreground">
@@ -6816,7 +6822,7 @@ export default function Tracking() {
                 data-testid="edit-medication-name"
               />
             </div>
-            
+
             <div>
               <Label className="text-sm font-medium text-foreground">
                 Dosage & Instructions
@@ -6829,7 +6835,7 @@ export default function Tracking() {
                 data-testid="edit-medication-dosage"
               />
             </div>
-            
+
             <div>
               <Label className="text-sm font-medium text-foreground">
                 Time to Take
@@ -6842,7 +6848,7 @@ export default function Tracking() {
                 data-testid="edit-medication-time"
               />
             </div>
-            
+
             <div>
               <Label className="text-sm font-medium text-foreground">
                 Frequency
@@ -6862,7 +6868,7 @@ export default function Tracking() {
                 </SelectContent>
               </Select>
             </div>
-            
+
             <div>
               <Label className="text-sm font-medium text-foreground">
                 Start Date
@@ -6888,7 +6894,7 @@ export default function Tracking() {
                 </PopoverContent>
               </Popover>
             </div>
-            
+
             <div className="flex items-center space-x-2">
               <input
                 type="checkbox"
@@ -6902,9 +6908,9 @@ export default function Tracking() {
                 Set reminder notifications
               </Label>
             </div>
-            
+
             <div className="flex gap-2 pt-4">
-              <Button 
+              <Button
                 className="flex-1 text-xs sm:text-sm px-3"
                 disabled={!editMedicationDosage || !editMedicationTime || !editMedicationFrequency || updateMedicationMutation.isPending}
                 onClick={async () => {
@@ -6930,8 +6936,8 @@ export default function Tracking() {
               >
                 {updateMedicationMutation.isPending ? "Updating..." : "Save Changes"}
               </Button>
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 className="flex-1 text-xs sm:text-sm px-3"
                 onClick={() => {
                   setEditingMedication(null);
@@ -6974,7 +6980,7 @@ export default function Tracking() {
               Update the appointment details below.
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="space-y-4 py-4">
             <div>
               <Label className="text-sm font-medium text-foreground">
@@ -7010,7 +7016,7 @@ export default function Tracking() {
                 data-testid="edit-input-appointment-title"
               />
             </div>
-            
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-sm font-medium text-foreground">
@@ -7040,7 +7046,7 @@ export default function Tracking() {
                   </PopoverContent>
                 </Popover>
               </div>
-              
+
               <div>
                 <Label htmlFor="edit-appointment-time" className="text-sm font-medium text-foreground">
                   Time
@@ -7055,7 +7061,7 @@ export default function Tracking() {
                 />
               </div>
             </div>
-            
+
             <div>
               <Label htmlFor="edit-appointment-location" className="text-sm font-medium text-foreground">
                 Location
@@ -7100,8 +7106,8 @@ export default function Tracking() {
             </div>
 
             <div className="flex space-x-2 pt-2">
-              <Button 
-                className="flex-1" 
+              <Button
+                className="flex-1"
                 data-testid="button-save-edit-appointment"
                 disabled={!editAppointmentTitle || !editAppointmentDate || !editAppointmentTime || updateAppointmentMutation.isPending}
                 onClick={() => {
@@ -7109,7 +7115,7 @@ export default function Tracking() {
                     // Combine date and time
                     const dateStr = editAppointmentDate.toISOString().split('T')[0];
                     const dateTime = new Date(`${dateStr}T${editAppointmentTime}`);
-                    
+
                     updateAppointmentMutation.mutate({
                       id: editingAppointment.id,
                       data: {
@@ -7126,8 +7132,8 @@ export default function Tracking() {
               >
                 {updateAppointmentMutation.isPending ? "Saving..." : "Save Changes"}
               </Button>
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 className="flex-1"
                 onClick={() => {
                   setEditingAppointment(null);
@@ -7326,7 +7332,7 @@ export default function Tracking() {
             </div>
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel 
+            <AlertDialogCancel
               onClick={() => {
                 setCancelReason("");
                 setSelectedCancelReason("");
